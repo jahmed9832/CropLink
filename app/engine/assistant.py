@@ -90,7 +90,7 @@ def ask_gemini(user_prompt: str, context: dict, lang: str = "bn") -> str:
     if not api_key:
         return ""
 
-    model = settings.GEMINI_MODEL or "gemini-2.5-flash"
+    model = (settings.GEMINI_MODEL or "gemini-2.5-flash").strip().replace(" ", "-")
     if model.startswith("models/"):
         model_endpoint = model.replace("models/", "")
     else:
@@ -127,7 +127,7 @@ def ask_gemini(user_prompt: str, context: dict, lang: str = "bn") -> str:
     }
 
     # Try primary model, fallback to alternate flash/flash-lite models if needed (up to 8s total budget)
-    models_to_try = [model_endpoint, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
+    models_to_try = [model_endpoint, "gemini-2.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
     start_time = time.time()
     total_budget = 8.0
     for m in dict.fromkeys(models_to_try):
