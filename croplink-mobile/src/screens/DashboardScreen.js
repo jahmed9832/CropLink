@@ -73,6 +73,8 @@ export default function DashboardScreen({ onNavigate }) {
 
   useEffect(() => {
     fetchDashboardData();
+    const timer = setInterval(fetchDashboardData, 30000);
+    return () => clearInterval(timer);
   }, [fetchDashboardData]);
 
   const handleQuickPost = async () => {

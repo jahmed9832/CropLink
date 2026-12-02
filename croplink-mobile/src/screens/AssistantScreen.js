@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
   Text,
@@ -11,6 +11,7 @@ import {
   Alert,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
+import * as Speech from 'expo-speech';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import { COLORS } from '../constants/theme';
@@ -45,6 +46,33 @@ export default function AssistantScreen() {
   const [draftLoading, setDraftLoading] = useState(false);
 
   const scrollRef = useRef(null);
+  const [autoSpeak, setAutoSpeak] = useState(false);
+  const [speakingIdx, setSpeakingIdx] = useState(null);
+
+  useEffect(() => {
+    return () => {
+      Speech.stop();
+    };
+  }, []);
+
+  const speakText = (text, id = 'draft') => {
+    if (!text) return;
+    if (speakingIdx === id) {
+      Speech.stop();
+      setSpeakingIdx(null);
+      return;
+    }
+    Speech.stop();
+    setSpeakingIdx(id);
+    const hasBangla = /[\u0980-\u09FF]/.test(text);
+    Speech.speak(text, {
+      language: hasBangla || lang === 'bn' ? 'bn-BD' : 'en-US',
+      rate: 1.0,
+      onDone: () => setSpeakingIdx(null),
+      onStopped: () => setSpeakingIdx(null),
+      onError: () => setSpeakingIdx(null),
+    });
+  };
 
   const handleSendMessage = async () => {
     if (!inputMessage.trim() || chatLoading) return;
@@ -56,7 +84,11 @@ export default function AssistantScreen() {
     try {
       const res = await api.askAssistant(userMsg);
       const reply = res.reply || res.message || (lang === 'bn' ? 'তথ্য পাওয়া গেছে।' : 'Response received.');
-      setMessages((prev) => [...prev, { sender: 'bot', text: reply }]);
+      setMessages((prev) => {
+        const next = [...prev, { sender: 'bot', text: reply }];
+        if (autoSpeak) speakText(reply, next.length - 1);
+        return next;
+      });
     } catch (err) {
       setMessages((prev) => [
         ...prev,
@@ -169,6 +201,24 @@ export default function AssistantScreen() {
                   >
                     {m.text}
                   </Text>
+                  {m.sender === 'bot' && (
+                    <TouchableOpacity
+                      onPress={() => speakText(m.text, idx)}
+                      style={styles.speakRow}
+                      activeOpacity={0.7}
+                    >
+                      <Ionicons
+                        name={speakingIdx === idx ? 'stop-circle-outline' : 'volume-high-outline'}
+                        size={14}
+                        color={COLORS.cyan}
+                      />
+                      <Text style={styles.speakLabel}>
+                        {speakingIdx === idx
+                          ? (lang === 'bn' ? 'থামান' : 'Stop')
+                          : (lang === 'bn' ? 'শুনুন' : 'Listen')}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
               ))}
               {chatLoading && (
@@ -206,6 +256,17 @@ export default function AssistantScreen() {
 
             {/* Input Bar */}
             <View style={styles.inputBar}>
+              <TouchableOpacity
+                onPress={() => setAutoSpeak((v) => !v)}
+                style={[styles.voiceToggleBtn, autoSpeak && styles.voiceToggleActive]}
+                activeOpacity={0.7}
+              >
+                <Ionicons
+                  name={autoSpeak ? 'volume-high' : 'volume-mute-outline'}
+                  size={18}
+                  color={autoSpeak ? '#06121E' : COLORS.cyan}
+                />
+              </TouchableOpacity>
               <TextInput
                 style={styles.chatInput}
                 placeholder={lang === 'bn' ? 'বাংলা বা Banglish-এ প্রশ্ন করুন...' : 'Ask in Bengali, Banglish or English...'}
@@ -544,5 +605,35 @@ const styles = StyleSheet.create({
     color: COLORS.cyan,
     fontSize: 13,
     fontWeight: '700',
+  },
+  speakRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 8,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: 'rgba(14, 165, 233, 0.1)',
+  },
+  speakLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.cyan,
+  },
+  voiceToggleBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1,
+    borderColor: 'rgba(14, 165, 233, 0.35)',
+    backgroundColor: 'rgba(14, 165, 233, 0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  voiceToggleActive: {
+    backgroundColor: '#C8F169',
+    borderColor: '#C8F169',
   },
 });

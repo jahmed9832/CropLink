@@ -528,7 +528,7 @@ async def resolve_temp(temp, location):
 
 
 # ---------------------------------------------------------------- system
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 async def health():
     try:
         ok = await db().ping()
@@ -556,7 +556,7 @@ async def health():
 
 
 
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
 async def root():
     return {"name": "AgriSphere FairMarket API", "status": "running", "docs": "/docs", "health": "/health",
             "languages": list(i18n.SUPPORTED)}

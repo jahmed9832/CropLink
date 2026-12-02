@@ -1,14 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Calculator,
   CloudSun,
   LogOut,
   MessageSquare,
+  Mic,
+  MicOff,
   Package,
+  Plus,
   RefreshCw,
   Send,
   TrendingUp,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { Link, navigate } from '../router.jsx';
 import { ROUTES } from '../config.js';
@@ -45,7 +50,7 @@ export default function DashboardPage() {
   const [fcMarket, setFcMarket] = useState('Dhaka');
   const [forecast, setForecast] = useState(null);
 
-  // Assistant state
+  // Assistant + Voice state
   const [messages, setMessages] = useState([
     {
       sender: 'bot',
@@ -54,12 +59,20 @@ export default function DashboardPage() {
   ]);
   const [chatInput, setChatInput] = useState('');
   const [chatBusy, setChatBusy] = useState(false);
+  const [autoSpeak, setAutoSpeak] = useState(false);
+  const [listening, setListening] = useState(false);
+  const recogRef = useRef(null);
 
   // Marketplace state
   const [lots, setLots] = useState([]);
   const [demands, setDemands] = useState([]);
   const [orders, setOrders] = useState([]);
   const [poolPlan, setPoolPlan] = useState(null);
+  const [postCrop, setPostCrop] = useState('tomato');
+  const [postQty, setPostQty] = useState('400');
+  const [postGrade, setPostGrade] = useState('A');
+  const [postPrice, setPostPrice] = useState('90');
+  const [posting, setPosting] = useState(false);
 
   useEffect(() => {
     if (!session) {
@@ -67,7 +80,29 @@ export default function DashboardPage() {
     }
   }, [session]);
 
-  const loadAll = async () => {
+  useEffect(() => {
+    return () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+      recogRef.current?.stop?.();
+    };
+  }, []);
+
+  const speak = useCallback(
+    (text) => {
+      if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text) return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      const hasBn = /[\u0980-\u09FF]/.test(text);
+      utter.lang = hasBn || lang === 'bn' ? 'bn-BD' : 'en-US';
+      utter.rate = 1.02;
+      window.speechSynthesis.speak(utter);
+    },
+    [lang],
+  );
+
+  const loadAll = useCallback(async () => {
     if (!session) return;
     setBusy(true);
     setErr('');
@@ -98,12 +133,13 @@ export default function DashboardPage() {
     } finally {
       setBusy(false);
     }
-  };
+  }, [lang, session]);
 
   useEffect(() => {
     loadAll();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lang, session?.userId]);
+    const timer = setInterval(loadAll, 30000);
+    return () => clearInterval(timer);
+  }, [loadAll]);
 
   useEffect(() => {
     if (!session) return;
@@ -134,21 +170,58 @@ export default function DashboardPage() {
     }
   };
 
-  const sendChat = async (e) => {
-    e.preventDefault();
-    const txt = chatInput.trim();
-    if (!txt || chatBusy) return;
+  const sendMessageText = async (txt) => {
+    const clean = (txt || '').trim();
+    if (!clean || chatBusy) return;
     setChatInput('');
-    setMessages((prev) => [...prev, { sender: 'user', text: txt }]);
+    setMessages((prev) => [...prev, { sender: 'user', text: clean }]);
     setChatBusy(true);
     try {
-      const res = await webApi.askAssistant(txt, decMarket, lang);
-      setMessages((prev) => [...prev, { sender: 'bot', text: res.reply || 'No response.' }]);
+      const res = await webApi.askAssistant(clean, decMarket, lang);
+      const reply = res.reply || 'No response.';
+      setMessages((prev) => [...prev, { sender: 'bot', text: reply }]);
+      if (autoSpeak) speak(reply);
     } catch (ex) {
       setMessages((prev) => [...prev, { sender: 'bot', text: ex.message }]);
     } finally {
       setChatBusy(false);
     }
+  };
+
+  const sendChat = async (e) => {
+    e.preventDefault();
+    await sendMessageText(chatInput);
+  };
+
+  const toggleVoiceMic = () => {
+    if (typeof window === 'undefined') return;
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      setErr('Voice microphone input requires Chrome/Edge Web Speech API.');
+      return;
+    }
+    if (listening) {
+      recogRef.current?.stop?.();
+      setListening(false);
+      return;
+    }
+    const r = new SR();
+    r.lang = lang === 'bn' ? 'bn-BD' : 'en-US';
+    r.interimResults = false;
+    r.maxAlternatives = 1;
+    r.onresult = (ev) => {
+      const transcript = ev.results?.[0]?.[0]?.transcript || '';
+      setListening(false);
+      if (transcript) {
+        setChatInput(transcript);
+        sendMessageText(transcript);
+      }
+    };
+    r.onerror = () => setListening(false);
+    r.onend = () => setListening(false);
+    recogRef.current = r;
+    setListening(true);
+    r.start();
   };
 
   const runPool = async (demandId) => {
@@ -158,6 +231,44 @@ export default function DashboardPage() {
       setPoolPlan(res);
     } catch (ex) {
       setErr(ex.message);
+    }
+  };
+
+  const handleCreatePost = async (e) => {
+    e.preventDefault();
+    setPosting(true);
+    setErr('');
+    try {
+      const qty = Number(postQty) || 400;
+      const loc = session.profile?.location || 'Dhaka';
+      if (session.role === 'buyer') {
+        await webApi.createDemand(
+          {
+            crop: postCrop,
+            quantity_kg: qty,
+            min_quantity_kg: Math.max(50, Math.round(qty * 0.5)),
+            min_grade: postGrade,
+            price_per_kg: Number(postPrice) || 85,
+            location: loc,
+          },
+          lang,
+        );
+      } else {
+        await webApi.createLot(
+          {
+            crop: postCrop,
+            quantity_kg: qty,
+            grade: postGrade,
+            location: loc,
+          },
+          lang,
+        );
+      }
+      await loadAll();
+    } catch (ex) {
+      setErr(ex.message);
+    } finally {
+      setPosting(false);
     }
   };
 
@@ -204,7 +315,7 @@ export default function DashboardPage() {
         <section className="wapp__hero">
           <div>
             <p className="eyebrow" style={{ marginBottom: '0.4rem' }}>
-              {session.role.toUpperCase()} WORKSPACE · {displayLoc}
+              {session.role.toUpperCase()} WORKSPACE · {displayLoc} · REAL-TIME SYNC
             </p>
             <h1 className="wapp__title">Welcome back, {displayName}.</h1>
           </div>
@@ -226,7 +337,7 @@ export default function DashboardPage() {
             { id: 'overview', label: 'Overview & Prices', icon: Activity },
             { id: 'decision', label: 'Net-Profit AI', icon: Calculator },
             { id: 'forecast', label: 'Forecast', icon: TrendingUp },
-            { id: 'assistant', label: 'AI Assistant', icon: MessageSquare },
+            { id: 'assistant', label: 'AI & Voice', icon: MessageSquare },
             { id: 'market', label: 'Lots & Pooling', icon: Package },
           ].map((item) => {
             const Icon = item.icon;
@@ -440,19 +551,48 @@ export default function DashboardPage() {
 
         {tab === 'assistant' && (
           <div className="wapp__card">
-            <h2>CropLink AI Assistant</h2>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 10, flexWrap: 'wrap' }}>
+              <h2 style={{ margin: 0 }}>CropLink AI &amp; Voice Assistant</h2>
+              <button
+                type="button"
+                className={`btn btn--sm ${autoSpeak ? 'btn--lime' : 'btn--ghost'}`}
+                onClick={() => setAutoSpeak((v) => !v)}
+              >
+                {autoSpeak ? <Volume2 size={14} /> : <VolumeX size={14} />}
+                {autoSpeak ? 'Auto-Speak ON' : 'Auto-Speak OFF'}
+              </button>
+            </div>
             <div className="wapp__chat-log">
               {messages.map((m, i) => (
                 <div key={i} className={`wapp__msg ${m.sender === 'user' ? 'is-user' : ''}`}>
-                  {m.text}
+                  <div>{m.text}</div>
+                  {m.sender === 'bot' && (
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--sm"
+                      style={{ marginTop: 6, padding: '4px 10px', fontSize: '0.74rem' }}
+                      onClick={() => speak(m.text)}
+                    >
+                      <Volume2 size={12} /> Listen
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
             <form className="wapp__chat-bar" onSubmit={sendChat}>
+              <button
+                type="button"
+                className={`btn btn--sm ${listening ? 'btn--lime' : 'btn--ghost'}`}
+                onClick={toggleVoiceMic}
+                aria-label="Voice input"
+              >
+                {listening ? <MicOff size={15} /> : <Mic size={15} />}
+                {listening ? 'Listening...' : 'Voice'}
+              </button>
               <input
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
-                placeholder="Ask in Bangla, Banglish, or English (e.g. tomator dam kemon thakbe?)"
+                placeholder="Ask or tap Voice (e.g. tomator dam kemon thakbe?)"
               />
               <button className="btn btn--lime btn--sm" disabled={chatBusy}>
                 <Send size={14} /> {chatBusy ? '...' : 'Send'}
@@ -463,6 +603,45 @@ export default function DashboardPage() {
 
         {tab === 'market' && (
           <div className="wapp__grid">
+            {session.role !== 'admin' && (
+              <form className="wapp__card wapp__form" onSubmit={handleCreatePost}>
+                <h2>{session.role === 'buyer' ? 'Post Bulk Demand' : 'List Harvest Lot'}</h2>
+                <label>
+                  Crop
+                  <select value={postCrop} onChange={(e) => setPostCrop(e.target.value)}>
+                    {CROPS.map((c) => (
+                      <option key={c} value={c}>
+                        {c.toUpperCase()}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Quantity (kg)
+                  <input type="number" min="1" value={postQty} onChange={(e) => setPostQty(e.target.value)} required />
+                </label>
+                <label>
+                  Grade
+                  <select value={postGrade} onChange={(e) => setPostGrade(e.target.value)}>
+                    {GRADES.map((g) => (
+                      <option key={g} value={g}>
+                        Grade {g}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {session.role === 'buyer' && (
+                  <label>
+                    Offer Price (৳/kg)
+                    <input type="number" min="1" value={postPrice} onChange={(e) => setPostPrice(e.target.value)} required />
+                  </label>
+                )}
+                <button className="btn btn--lime btn--sm" disabled={posting}>
+                  <Plus size={14} /> {posting ? 'Saving...' : session.role === 'buyer' ? 'Publish Demand' : 'List Lot'}
+                </button>
+              </form>
+            )}
+
             <div className="wapp__card">
               <h2>Open Buyer Demands ({demands.length})</h2>
               <div className="wapp__table">

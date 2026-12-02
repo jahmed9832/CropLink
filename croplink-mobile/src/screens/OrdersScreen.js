@@ -54,6 +54,8 @@ export default function OrdersScreen() {
 
   useEffect(() => {
     loadOrders();
+    const timer = setInterval(loadOrders, 30000);
+    return () => clearInterval(timer);
   }, [loadOrders]);
 
   const handleViewEvidence = async (orderId) => {
