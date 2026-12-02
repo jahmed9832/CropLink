@@ -6,15 +6,22 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#070B14",
+    "backgroundColor": "#080C15",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#080C15"
+    },
     "ios": {
       "supportsTablet": true
     },
     "android": {
       "package": "com.croplink.app",
       "adaptiveIcon": {
-        "backgroundColor": "#070B14",
-        "foregroundImage": "./assets/icon.png"
+        "backgroundColor": "#080C15",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "permissions": [
         "android.permission.CAMERA",
@@ -28,6 +35,11 @@
     "plugins": [
       "expo-font",
       "expo-status-bar"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "bfdc9cee-9a2d-4a41-a8b0-d9a40ba0e576"
+      }
+    }
   }
 }

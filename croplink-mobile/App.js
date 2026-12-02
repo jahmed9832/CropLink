@@ -1,17 +1,18 @@
 import React, { useState } from 'react';
 import {
-  SafeAreaView,
   StatusBar,
   StyleSheet,
   View,
   Text,
   TouchableOpacity,
-  ActivityIndicator,
+  useWindowDimensions,
 } from 'react-native';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { COLORS } from './src/constants/theme';
 import Header from './src/components/Header';
+import SplashLoadingScreen from './src/components/SplashLoadingScreen';
 
 // Screens
 import LoginScreen from './src/screens/LoginScreen';
@@ -24,19 +25,35 @@ import PoolingScreen from './src/screens/PoolingScreen';
 import OrdersScreen from './src/screens/OrdersScreen';
 
 function MainApp() {
-  const { user, loading, t, lang } = useAuth();
+  const {
+    user,
+    booting,
+    bootStatus,
+    skipSplash,
+    retryWake,
+    serverUrl,
+    switchServerUrl,
+    t,
+    lang,
+  } = useAuth();
   const [currentTab, setCurrentTab] = useState('dashboard');
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const compact = width < 360;
 
-  if (loading) {
+  if (booting) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={COLORS.cyan} />
-        <Text style={styles.loadingText}>CropLink</Text>
-      </View>
+      <SplashLoadingScreen
+        lang={lang}
+        bootStatus={bootStatus}
+        serverUrl={serverUrl}
+        onRetry={retryWake}
+        onSkip={skipSplash}
+        onSwitchServer={switchServerUrl}
+      />
     );
   }
 
-  // If user not authenticated, show LoginScreen
   if (!user) {
     return <LoginScreen />;
   }
@@ -91,8 +108,8 @@ function MainApp() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={COLORS.bgDark} />
+    <View style={styles.safeArea}>
+      <StatusBar barStyle="light-content" backgroundColor={COLORS.bgDark} translucent={false} />
       <Header
         title={getScreenTitle()}
         showBack={currentTab !== 'dashboard'}
@@ -101,8 +118,13 @@ function MainApp() {
 
       <View style={styles.screenContainer}>{renderScreen()}</View>
 
-      {/* Bottom Floating Navigation Bar */}
-      <View style={styles.bottomNav}>
+      {/* Bottom Navigation Bar with full Android & iOS bottom inset clearance */}
+      <View
+        style={[
+          styles.bottomNav,
+          { paddingBottom: Math.max(insets.bottom, 10) + 4 },
+        ]}
+      >
         {navItems.map((item) => {
           const isActive = currentTab === item.id;
           return (
@@ -114,15 +136,18 @@ function MainApp() {
             >
               <Ionicons
                 name={isActive ? item.activeIcon : item.icon}
-                size={22}
+                size={compact ? 19 : 21}
                 color={isActive ? COLORS.cyan : COLORS.textMuted}
               />
               <Text
                 style={[
                   styles.navLabel,
+                  compact && { fontSize: 9.5 },
                   isActive && styles.navLabelActive,
                 ]}
                 numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
               >
                 {item.label}
               </Text>
@@ -131,15 +156,17 @@ function MainApp() {
           );
         })}
       </View>
-    </SafeAreaView>
+    </View>
   );
 }
 
 export default function App() {
   return (
-    <AuthProvider>
-      <MainApp />
-    </AuthProvider>
+    <SafeAreaProvider>
+      <AuthProvider>
+        <MainApp />
+      </AuthProvider>
+    </SafeAreaProvider>
   );
 }
 
@@ -148,44 +175,34 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.bgDark,
   },
-  loadingContainer: {
-    flex: 1,
-    backgroundColor: COLORS.bgDark,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-  },
-  loadingText: {
-    fontSize: 22,
-    fontWeight: '900',
-    color: COLORS.cyan,
-    letterSpacing: 1,
-  },
   screenContainer: {
     flex: 1,
   },
   bottomNav: {
     flexDirection: 'row',
-    backgroundColor: COLORS.bgCardSolid,
+    backgroundColor: '#0B1222',
     borderTopWidth: 1,
     borderTopColor: COLORS.borderLight,
-    paddingTop: 8,
-    paddingBottom: 10,
+    paddingTop: 10,
     paddingHorizontal: 4,
     justifyContent: 'space-around',
+    alignItems: 'center',
   },
   navTab: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 2,
+    paddingVertical: 4,
+    paddingHorizontal: 2,
     position: 'relative',
   },
   navLabel: {
-    fontSize: 10,
     color: COLORS.textMuted,
-    marginTop: 4,
+    fontSize: 10.5,
     fontWeight: '600',
+    marginTop: 4,
+    textAlign: 'center',
   },
   navLabelActive: {
     color: COLORS.cyan,
@@ -193,8 +210,8 @@ const styles = StyleSheet.create({
   },
   activeIndicator: {
     position: 'absolute',
-    bottom: -6,
-    width: 16,
+    top: -10,
+    width: 24,
     height: 3,
     borderRadius: 2,
     backgroundColor: COLORS.cyan,

@@ -12,6 +12,7 @@ import FinalCTA from '../components/FinalCTA.jsx';
 import Footer from '../components/Footer.jsx';
 import { bridge } from '../scene/bridge.js';
 import { prefersReducedMotion } from '../hooks/useReducedMotion.js';
+import { wakeServer } from '../api/auth.js';
 
 const AgriculturalScene = lazy(() => import('../components/AgriculturalScene.jsx'));
 
@@ -22,6 +23,8 @@ export default function LandingPage() {
   const rootRef = useRef(null);
 
   useEffect(() => {
+    // Proactively wake the Render backend while the user browses the landing page.
+    wakeServer();
     gsap.registerPlugin(ScrollTrigger);
     const reduced = prefersReducedMotion();
     let heroActive = true;

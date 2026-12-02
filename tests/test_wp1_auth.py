@@ -75,3 +75,17 @@ def test_token_signed_with_wrong_secret(client):
 
     res = client.get("/auth/me", headers={"Authorization": f"Bearer {bad_token}"})
     assert res.status_code == 401
+
+
+def test_api_key_check_uses_hmac_without_error(client, farmer_headers):
+    old_key = settings.API_KEY
+    try:
+        settings.API_KEY = "test-secret-api-key"
+        r_missing = client.get("/prices/today", headers=farmer_headers)
+        assert r_missing.status_code == 401
+        r_wrong = client.get("/prices/today", headers={**farmer_headers, "X-API-Key": "wrong"})
+        assert r_wrong.status_code == 401
+        r_ok = client.get("/prices/today", headers={**farmer_headers, "X-API-Key": "test-secret-api-key"})
+        assert r_ok.status_code == 200
+    finally:
+        settings.API_KEY = old_key

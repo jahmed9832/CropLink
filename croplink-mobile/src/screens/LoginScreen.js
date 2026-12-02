@@ -11,18 +11,20 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
 import { COLORS } from '../constants/theme';
 import GradientButton from '../components/GradientButton';
 import Card from '../components/Card';
-import Badge from '../components/Badge';
+import CropLinkLogo from '../components/CropLinkLogo';
 import { LOCAL_SERVER_URL, RENDER_SERVER_URL } from '../api/agrisphereApi';
 import { Alert } from 'react-native';
 
 const DISTRICTS = ['Dhaka', 'Gazipur', 'Bogura', 'Chattogram', 'Rajshahi', 'Khulna', 'Rangpur', 'Mymensingh', 'Dinajpur'];
 
 export default function LoginScreen() {
-  const { login, register, t, lang, toggleLanguage, serverStatus, serverUrl, switchServerUrl, refreshServerStatus } = useAuth();
+  const insets = useSafeAreaInsets();
+  const { login, register, t, lang, toggleLanguage, serverStatus, serverUrl, switchServerUrl } = useAuth();
   const [isRegister, setIsRegister] = useState(false);
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
@@ -72,7 +74,16 @@ export default function LoginScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       style={styles.container}
     >
-      <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingTop: Math.max(insets.top, 20) + 12,
+            paddingBottom: Math.max(insets.bottom, 24) + 16,
+          },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
         {/* Top Header with Lang Toggle & Server Pill */}
         <View style={styles.topBar}>
           <TouchableOpacity
@@ -124,12 +135,7 @@ export default function LoginScreen() {
 
         {/* Hero Branding */}
         <View style={styles.heroSection}>
-          <LinearGradient
-            colors={COLORS.gradientCyanBlue}
-            style={styles.logoCircle}
-          >
-            <Ionicons name="leaf" size={32} color="#070B14" />
-          </LinearGradient>
+          <CropLinkLogo size={76} />
           <Text style={styles.brandTitle}>CropLink</Text>
           <Text style={styles.brandTagline}>{t.tagline}</Text>
         </View>

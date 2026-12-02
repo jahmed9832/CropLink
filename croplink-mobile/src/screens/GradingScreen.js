@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
   Image,
+  TextInput,
   TouchableOpacity,
   StyleSheet,
   ScrollView,
@@ -12,6 +13,7 @@ import {
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import Svg, { Rect } from 'react-native-svg';
 import { useAuth } from '../context/AuthContext';
 import { COLORS } from '../constants/theme';
 import Card from '../components/Card';
@@ -19,11 +21,42 @@ import Badge from '../components/Badge';
 import GradientButton from '../components/GradientButton';
 import api from '../api/agrisphereApi';
 
+function VisualQrMatrix({ seedText = 'croplink-batch' }) {
+  const cells = useMemo(() => {
+    const N = 11;
+    const out = [];
+    let h = 2166136261;
+    for (let i = 0; i < seedText.length; i++) {
+      h ^= seedText.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    for (let r = 0; r < N; r++) {
+      for (let c = 0; c < N; c++) {
+        const isCorner =
+          (r < 3 && c < 3) || (r < 3 && c >= N - 3) || (r >= N - 3 && c < 3);
+        const bit = isCorner ? 1 : ((h >> ((r * N + c) % 24)) ^ (r * 7 + c * 13)) & 1;
+        if (bit) out.push({ r, c });
+      }
+    }
+    return out;
+  }, [seedText]);
+
+  return (
+    <Svg width={96} height={96} viewBox="0 0 11 11">
+      {cells.map(({ r, c }) => (
+        <Rect key={`${r}-${c}`} x={c} y={r} width={0.88} height={0.88} rx={0.15} fill="#06121E" />
+      ))}
+    </Svg>
+  );
+}
+
 export default function GradingScreen() {
   const { t, lang, user } = useAuth();
   const [selectedCrop, setSelectedCrop] = useState('tomato');
+  const [quantityKg, setQuantityKg] = useState('400');
   const [imageUri, setImageUri] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [passportLoading, setPassportLoading] = useState(false);
   const [gradeResult, setGradeResult] = useState(null);
   const [passport, setPassport] = useState(null);
   const [error, setError] = useState('');
@@ -85,15 +118,42 @@ export default function GradingScreen() {
     setPassport(null);
     setError('');
     try {
+      const qty = parseFloat(quantityKg) || 400;
+      const district = user?.profile?.location || user?.district || 'Gazipur';
+      const isFarmer = user?.role === 'farmer' || user?.role === 'admin';
+
+      // If user is a farmer and we have a file URI, create grade + batch passport in ONE call
+      if (isFarmer && asset.uri) {
+        try {
+          const bp = await api.gradePhotoFromUri(
+            asset.uri,
+            selectedCrop,
+            qty,
+            district,
+            user?.user_id
+          );
+          if (bp) {
+            setGradeResult({
+              grade: bp.grade || bp.grading?.grade || 'A',
+              confidence: bp.grade_confidence ?? bp.grading?.confidence ?? 0.88,
+              needs_manual_review: bp.grading?.needs_manual_review ?? false,
+              crop: selectedCrop,
+            });
+            const pass = await api.getBatchPassport(bp.id || bp.batch_id).catch(() => bp);
+            setPassport(pass || bp);
+            return;
+          }
+        } catch (_) {
+          // Fall back to standalone photo grading
+        }
+      }
+
       let res;
-      // 1. Try Base64 JSON if available
       if (asset.base64) {
         res = await api.gradePhotoBase64(asset.base64, selectedCrop);
       } else if (asset.uri) {
-        // 2. Multipart upload
-        res = await api.gradePhotoOnly(asset.uri);
+        res = await api.gradePhotoOnly(asset.uri, selectedCrop);
       }
-
       if (res) {
         setGradeResult({ ...res, crop: selectedCrop });
       }
@@ -106,6 +166,35 @@ export default function GradingScreen() {
     }
   };
 
+  const handleCreatePassport = async () => {
+    if (!gradeResult) return;
+    if (user?.role === 'buyer') {
+      Alert.alert(
+        lang === 'bn' ? 'কৃষক একাউন্ট প্রয়োজন' : 'Farmer Account Required',
+        lang === 'bn' ? 'ব্যাচ পাসপোর্ট শুধুমাত্র কৃষকরা তৈরি করতে পারেন।' : 'Only farmer accounts can mint batch passports.'
+      );
+      return;
+    }
+    setPassportLoading(true);
+    try {
+      const district = user?.profile?.location || user?.district || 'Gazipur';
+      const created = await api.createBatch({
+        farmer_id: user.user_id,
+        crop: gradeResult.crop || selectedCrop,
+        quantity_kg: parseFloat(quantityKg) || 400,
+        location: district,
+        grade: gradeResult.grade || 'B',
+        grade_confidence: gradeResult.confidence ?? 0.85,
+      });
+      const pass = await api.getBatchPassport(created.id).catch(() => created);
+      setPassport(pass || created);
+    } catch (err) {
+      Alert.alert(t.error, err.message || 'Could not create passport');
+    } finally {
+      setPassportLoading(false);
+    }
+  };
+
   const getGradeVariant = (grade) => {
     if (grade === 'A') return 'green';
     if (grade === 'B') return 'cyan';
@@ -113,7 +202,7 @@ export default function GradingScreen() {
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView style={styles.container} contentContainerStyle={[styles.content, { paddingBottom: 36 }]}>
       <View style={styles.headerBox}>
         <Text style={styles.title}>{t.gradingTitle}</Text>
         <Text style={styles.subtitle}>{t.gradingSubtitle}</Text>
@@ -144,6 +233,19 @@ export default function GradingScreen() {
         </ScrollView>
       </View>
 
+      {/* Batch Quantity Input */}
+      <View style={styles.qtyRow}>
+        <Text style={styles.qtyLabel}>{t.quantity}:</Text>
+        <TextInput
+          style={styles.qtyInput}
+          keyboardType="numeric"
+          value={quantityKg}
+          onChangeText={setQuantityKg}
+          placeholder="400"
+          placeholderTextColor={COLORS.textMuted}
+        />
+      </View>
+
       {/* Image Capture Actions */}
       <Card glow>
         <View style={styles.buttonStack}>
@@ -170,7 +272,6 @@ export default function GradingScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* Preview Frame */}
         {imageUri ? (
           <View style={styles.imagePreviewWrapper}>
             <Image source={{ uri: imageUri }} style={styles.previewImage} />
@@ -225,7 +326,7 @@ export default function GradingScreen() {
                 <Text style={styles.metricVal}>
                   {gradeResult.confidence
                     ? `${(gradeResult.confidence * 100).toFixed(1)}%`
-                    : '94.2%'}
+                    : '—'}
                 </Text>
               </View>
               <View style={styles.metricDivider} />
@@ -245,6 +346,15 @@ export default function GradingScreen() {
                 </Text>
               </View>
             </View>
+
+            {!passport && (
+              <GradientButton
+                title={t.viewPassport}
+                onPress={handleCreatePassport}
+                loading={passportLoading}
+                style={{ marginTop: 14 }}
+              />
+            )}
           </Card>
 
           {/* QR Batch Passport Card */}
@@ -252,30 +362,33 @@ export default function GradingScreen() {
             <Card style={styles.passportCard}>
               <View style={styles.passportHeader}>
                 <Ionicons name="qr-code-outline" size={24} color={COLORS.cyan} />
-                <View style={{ marginLeft: 8 }}>
+                <View style={{ marginLeft: 10, flex: 1 }}>
                   <Text style={styles.passportTitle}>{t.qrPassport}</Text>
-                  <Text style={styles.passportHash}>
-                    ID: {passport.batch_id || 'BATCH-8921'}
+                  <Text style={styles.passportHash} numberOfLines={1}>
+                    ID: {passport.batch_id || passport.id}
                   </Text>
                 </View>
+                <Badge label="VERIFIED" variant="green" />
               </View>
 
               <View style={styles.qrContainer}>
-                {/* Visual Digital Hash Box */}
                 <View style={styles.qrBox}>
-                  <Ionicons name="shield-checkmark" size={60} color={COLORS.cyan} />
-                  <Text style={styles.qrText}>
-                    TAMPER-EVIDENT HASH VERIFIED
-                  </Text>
+                  <View style={styles.qrWhiteFrame}>
+                    <VisualQrMatrix seedText={passport.passport_hash || passport.tamper_evident_hash || passport.id || 'batch'} />
+                  </View>
+                  <Text style={styles.qrText}>TAMPER-EVIDENT SHA-256 PASSPORT</Text>
                   <Text style={styles.hashString}>
-                    {passport.tamper_evident_hash?.slice(0, 24) || 'e3b0c44298fc1c149afbf4c8'}...
+                    {(passport.passport_hash || passport.tamper_evident_hash || '').slice(0, 32)}...
                   </Text>
                 </View>
               </View>
 
               <View style={styles.passportDetails}>
                 <Text style={styles.pDetailText}>
-                  📍 {lang === 'bn' ? 'উৎপাদন স্থান:' : 'Origin:'} {passport.origin || 'Gazipur, BD'}
+                  📍 {lang === 'bn' ? 'উৎপাদন স্থান:' : 'Origin:'} {passport.origin || passport.location || 'Gazipur'}
+                </Text>
+                <Text style={styles.pDetailText}>
+                  ⚖️ {t.quantity}: {passport.quantity_kg ?? quantityKg} kg
                 </Text>
                 <Text style={styles.pDetailText}>
                   🗓️ {lang === 'bn' ? 'তারিখ:' : 'Harvest Date:'} {passport.harvest_date || 'Today'}
@@ -290,30 +403,12 @@ export default function GradingScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.bgDark,
-  },
-  content: {
-    padding: 16,
-    paddingBottom: 40,
-  },
-  headerBox: {
-    marginBottom: 16,
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-  },
-  subtitle: {
-    fontSize: 13,
-    color: COLORS.textMuted,
-    marginTop: 4,
-  },
-  cropSelectorBox: {
-    marginBottom: 16,
-  },
+  container: { flex: 1, backgroundColor: COLORS.bgDark },
+  content: { padding: 16 },
+  headerBox: { marginBottom: 14 },
+  title: { fontSize: 20, fontWeight: '800', color: COLORS.textPrimary },
+  subtitle: { fontSize: 13, color: COLORS.textMuted, marginTop: 4 },
+  cropSelectorBox: { marginBottom: 12 },
   selectorLabel: {
     fontSize: 12,
     fontWeight: '700',
@@ -322,11 +417,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
-  chipsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingBottom: 4,
-  },
+  chipsRow: { flexDirection: 'row', gap: 8, paddingBottom: 4 },
   cropChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -338,27 +429,36 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.borderLight,
   },
-  cropChipActive: {
-    backgroundColor: '#10B981',
-    borderColor: '#10B981',
+  cropChipActive: { backgroundColor: '#10B981', borderColor: '#10B981' },
+  cropChipText: { fontSize: 12.5, fontWeight: '600', color: COLORS.textSecondary },
+  cropChipTextActive: { color: '#06121E', fontWeight: '700' },
+  qtyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: COLORS.bgCard,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
   },
-  cropChipText: {
-    fontSize: 12.5,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-  },
-  cropChipTextActive: {
-    color: '#06121E',
+  qtyLabel: { color: COLORS.textSecondary, fontSize: 13, fontWeight: '700' },
+  qtyInput: {
+    width: 110,
+    textAlign: 'right',
+    backgroundColor: COLORS.bgInput,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    color: COLORS.textPrimary,
     fontWeight: '700',
   },
-  buttonStack: {
-    flexDirection: 'row',
-    gap: 10,
-    marginBottom: 16,
-  },
-  fullActionBtn: {
-    flex: 1,
-  },
+  buttonStack: { flexDirection: 'row', gap: 10, marginBottom: 16 },
+  fullActionBtn: { flex: 1 },
   btnGradient: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -367,11 +467,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 12,
   },
-  btnText: {
-    color: '#06121E',
-    fontSize: 13.5,
-    fontWeight: '700',
-  },
+  btnText: { color: '#06121E', fontSize: 13.5, fontWeight: '700' },
   outlineBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -383,23 +479,15 @@ const styles = StyleSheet.create({
     borderColor: COLORS.borderLight,
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
   },
-  outlineText: {
-    color: COLORS.textPrimary,
-    fontSize: 13.5,
-    fontWeight: '600',
-  },
+  outlineText: { color: COLORS.textPrimary, fontSize: 13.5, fontWeight: '600' },
   imagePreviewWrapper: {
-    height: 220,
+    height: 210,
     borderRadius: 12,
     overflow: 'hidden',
     position: 'relative',
     backgroundColor: '#000',
   },
-  previewImage: {
-    width: '100%',
-    height: '100%',
-    resizeMode: 'cover',
-  },
+  previewImage: { width: '100%', height: '100%', resizeMode: 'cover' },
   loadingOverlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(7, 11, 20, 0.85)',
@@ -407,13 +495,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 10,
   },
-  loadingText: {
-    color: COLORS.cyan,
-    fontSize: 13,
-    fontWeight: '600',
-  },
+  loadingText: { color: COLORS.cyan, fontSize: 13, fontWeight: '600' },
   emptyPhotoBox: {
-    height: 180,
+    height: 170,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
@@ -422,13 +506,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 20,
   },
-  emptyPhotoText: {
-    color: COLORS.textMuted,
-    fontSize: 12,
-    textAlign: 'center',
-    marginTop: 10,
-    lineHeight: 18,
-  },
+  emptyPhotoText: { color: COLORS.textMuted, fontSize: 12, textAlign: 'center', marginTop: 10, lineHeight: 18 },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -438,113 +516,51 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     marginTop: 12,
   },
-  errorText: {
-    color: COLORS.dangerRed,
-    fontSize: 12,
-  },
-  resultSection: {
-    marginTop: 18,
-  },
+  errorText: { color: COLORS.dangerRed, fontSize: 12, flex: 1 },
+  resultSection: { marginTop: 14 },
   gradeHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 14,
   },
-  gradeSubtitle: {
-    fontSize: 11,
-    color: COLORS.textMuted,
-    textTransform: 'uppercase',
-  },
-  gradeLetter: {
-    fontSize: 26,
-    fontWeight: '900',
-    color: COLORS.textPrimary,
-  },
-  gradeBadge: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
+  gradeSubtitle: { fontSize: 12, color: COLORS.textSecondary, fontWeight: '600' },
+  gradeLetter: { fontSize: 26, fontWeight: '900', color: COLORS.textPrimary, marginTop: 2 },
+  gradeBadge: { paddingHorizontal: 14, paddingVertical: 6 },
   metricGrid: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(0, 0, 0, 0.35)',
-    borderRadius: 10,
-    paddingVertical: 12,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
   },
-  metricItem: {
-    flex: 1,
-    alignItems: 'center',
-    paddingHorizontal: 4,
-  },
-  metricLabel: {
-    fontSize: 9.5,
-    color: COLORS.textMuted,
-    textTransform: 'uppercase',
-    textAlign: 'center',
-  },
-  metricVal: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-    marginTop: 4,
-    textAlign: 'center',
-  },
-  metricDivider: {
-    width: 1,
-    height: 24,
-    backgroundColor: COLORS.borderLight,
-  },
-  passportCard: {
-    marginTop: 14,
-  },
-  passportHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  passportTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-  },
-  passportHash: {
-    fontSize: 11,
-    color: COLORS.cyan,
-  },
-  qrContainer: {
-    alignItems: 'center',
-    marginBottom: 14,
-  },
+  metricItem: { flex: 1, alignItems: 'center' },
+  metricLabel: { fontSize: 11, color: COLORS.textMuted },
+  metricVal: { fontSize: 14, fontWeight: '800', color: COLORS.textPrimary, marginTop: 4 },
+  metricDivider: { width: 1, backgroundColor: COLORS.borderLight },
+  passportCard: { borderColor: COLORS.borderGlow },
+  passportHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 14 },
+  passportTitle: { fontSize: 15, fontWeight: '800', color: COLORS.textPrimary },
+  passportHash: { fontSize: 11.5, color: COLORS.cyan, marginTop: 2 },
+  qrContainer: { alignItems: 'center', marginVertical: 10 },
   qrBox: {
     width: '100%',
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
-    borderRadius: 12,
-    padding: 18,
     alignItems: 'center',
+    padding: 16,
+    borderRadius: 14,
+    backgroundColor: 'rgba(0, 242, 254, 0.05)',
     borderWidth: 1,
-    borderColor: 'rgba(0, 242, 254, 0.2)',
+    borderColor: COLORS.borderAccent,
   },
-  qrText: {
-    color: COLORS.cyan,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1,
-    marginTop: 8,
+  qrWhiteFrame: {
+    padding: 10,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    marginBottom: 10,
   },
-  hashString: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    fontFamily: 'monospace',
-    marginTop: 4,
-  },
-  passportDetails: {
-    borderTopWidth: 1,
-    borderTopColor: COLORS.borderLight,
-    paddingTop: 10,
-    gap: 4,
-  },
-  pDetailText: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
-  },
+  qrText: { fontSize: 11, fontWeight: '800', color: COLORS.neonGreen, letterSpacing: 0.6 },
+  hashString: { fontSize: 11, color: COLORS.textMuted, marginTop: 4, fontFamily: 'monospace' },
+  passportDetails: { marginTop: 10, gap: 6 },
+  pDetailText: { fontSize: 12.5, color: COLORS.textSecondary },
 });

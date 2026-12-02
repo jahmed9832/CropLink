@@ -12,13 +12,13 @@ from ..i18n import crop_name, t
 logger = logging.getLogger(__name__)
 
 CROP_WORDS = {
-    "tomato": ["টমেটো", "tomato", "tometo"],
-    "potato": ["আলু", "potato", "alu"],
-    "onion": ["পেঁয়াজ", "পেয়াজ", "onion", "peyaj", "piyaj"],
-    "brinjal": ["বেগুন", "brinjal", "begun"],
-    "chili": ["মরিচ", "chili", "chilli", "morich"],
-    "cabbage": ["বাঁধাকপি", "বাধাকপি", "cabbage", "badhakopi"],
-    "rice": ["ধান", "চাল", "rice", "dhan", "chal"],
+    "tomato": ["টমেটো", "টমেটোর", "tomato", "tomatoes", "tometo", "tomator", "tometor"],
+    "potato": ["আলু", "আলুর", "potato", "potatoes", "alu", "alur"],
+    "onion": ["পেঁয়াজ", "পেঁয়াজের", "পেয়াজ", "পেয়াজের", "onion", "onions", "peyaj", "peyajer", "piyaj", "piyajer"],
+    "brinjal": ["বেগুন", "বেগুনের", "brinjal", "eggplant", "begun", "beguner"],
+    "chili": ["মরিচ", "মরিচের", "কাঁচামরিচ", "chili", "chilli", "chilies", "chillies", "morich", "moricher"],
+    "cabbage": ["বাঁধাকপি", "বাঁধাকপির", "বাধাকপি", "বাধাকপির", "cabbage", "badhakopi", "badhakopir"],
+    "rice": ["ধান", "ধানের", "চাল", "চালের", "rice", "dhan", "dhaner", "chal", "chaler"],
 }
 SELL = ["বিক্রি", "বেচ", "bikri", "sell", "wait", "অপেক্ষা", "opekkha", "কখন", "kokhon"]
 PRICE = ["দাম", "দর", "dam", "dor", "price", "ভবিষ্যৎ"]
@@ -90,7 +90,7 @@ def ask_gemini(user_prompt: str, context: dict, lang: str = "bn") -> str:
     if not api_key:
         return ""
 
-    model = settings.GEMINI_MODEL or "gemini-3.1-flash-lite"
+    model = settings.GEMINI_MODEL or "gemini-2.5-flash"
     if model.startswith("models/"):
         model_endpoint = model.replace("models/", "")
     else:
@@ -126,8 +126,8 @@ def ask_gemini(user_prompt: str, context: dict, lang: str = "bn") -> str:
         }
     }
 
-    # Try primary model, fallback to alternate flash-lite model if needed (up to 3 sequential calls, 8s total budget)
-    models_to_try = [model_endpoint, "gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]
+    # Try primary model, fallback to alternate flash/flash-lite models if needed (up to 8s total budget)
+    models_to_try = [model_endpoint, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
     start_time = time.time()
     total_budget = 8.0
     for m in dict.fromkeys(models_to_try):

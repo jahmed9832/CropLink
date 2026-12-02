@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -6,46 +6,151 @@ import {
   ScrollView,
   TouchableOpacity,
   RefreshControl,
+  Modal,
+  TextInput,
+  Alert,
+  useWindowDimensions,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
 import { COLORS } from '../constants/theme';
 import Card from '../components/Card';
 import Badge from '../components/Badge';
+import GradientButton from '../components/GradientButton';
 import api from '../api/agrisphereApi';
+
+const CROPS = ['tomato', 'potato', 'onion', 'brinjal', 'chili', 'cabbage', 'rice'];
+const GRADES = ['A', 'B', 'C'];
 
 export default function DashboardScreen({ onNavigate }) {
   const { user, t, lang } = useAuth();
+  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const [todayPrices, setTodayPrices] = useState([]);
+  const [weather, setWeather] = useState(null);
   const [loading, setLoading] = useState(false);
   const [summary, setSummary] = useState(null);
 
-  const fetchDashboardData = async () => {
+  // Quick Post Modal (Lot for Farmer / Demand for Buyer)
+  const [modalVisible, setModalVisible] = useState(false);
+  const [formCrop, setFormCrop] = useState('tomato');
+  const [formQty, setFormQty] = useState('500');
+  const [formGrade, setFormGrade] = useState('A');
+  const [formPrice, setFormPrice] = useState('85');
+  const [submitting, setSubmitting] = useState(false);
+
+  const displayName =
+    user?.profile?.name ||
+    user?.name ||
+    (user?.role === 'buyer' ? t.buyer : t.farmer);
+  const displayDistrict = user?.profile?.location || user?.district || 'Dhaka';
+
+  const fetchDashboardData = useCallback(async () => {
     setLoading(true);
     try {
-      // 1. Fetch Today's Market Prices
-      const pricesRes = await api.getTodayPrices();
+      const [pricesRes, wxRes, dashRes] = await Promise.all([
+        api.getTodayPrices().catch(() => null),
+        api.getWeather(displayDistrict).catch(() => null),
+        user?.user_id && user?.role === 'buyer'
+          ? api.getBuyerDashboard(user.user_id).catch(() => null)
+          : user?.user_id && user?.role === 'farmer'
+            ? api.getFarmerDashboard(user.user_id).catch(() => null)
+            : Promise.resolve(null),
+      ]);
+
       if (pricesRes) {
-        const raw = Array.isArray(pricesRes) ? pricesRes : (pricesRes.prices || []);
+        const raw = Array.isArray(pricesRes) ? pricesRes : pricesRes.prices || [];
         setTodayPrices(raw.slice(0, 5));
       }
-
-      // 2. Fetch Farmer Dashboard if farmer
-      if (user && user.user_id && user.role === 'farmer') {
-        const dashRes = await api.getFarmerDashboard(user.user_id);
-        setSummary(dashRes);
-      }
-    } catch (_) {
-      // Graceful fallback for offline/loading
+      if (wxRes) setWeather(wxRes);
+      if (dashRes) setSummary(dashRes);
     } finally {
       setLoading(false);
     }
-  };
+  }, [user, displayDistrict]);
 
   useEffect(() => {
     fetchDashboardData();
-  }, [user]);
+  }, [fetchDashboardData]);
+
+  const handleQuickPost = async () => {
+    const qtyNum = parseFloat(formQty);
+    if (!qtyNum || qtyNum <= 0) {
+      Alert.alert(t.error, lang === 'bn' ? 'সঠিক পরিমাণ (কেজি) দিন' : 'Enter a valid quantity in kg');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      if (user?.role === 'buyer') {
+        const priceNum = parseFloat(formPrice);
+        if (!priceNum || priceNum <= 0) {
+          Alert.alert(t.error, lang === 'bn' ? 'সঠিক দাম দিন' : 'Enter a valid price');
+          setSubmitting(false);
+          return;
+        }
+        await api.createDemand({
+          crop: formCrop,
+          quantity_kg: qtyNum,
+          min_quantity_kg: Math.max(50, Math.round(qtyNum * 0.5)),
+          min_grade: formGrade,
+          price_per_kg: priceNum,
+          location: displayDistrict,
+        });
+        Alert.alert(
+          t.success,
+          lang === 'bn' ? 'আপনার চাহিদা প্রকাশিত হয়েছে!' : 'Buyer demand published!'
+        );
+      } else {
+        await api.createLot({
+          crop: formCrop,
+          quantity_kg: qtyNum,
+          grade: formGrade,
+          location: displayDistrict,
+        });
+        Alert.alert(
+          t.success,
+          lang === 'bn' ? 'আপনার ফসলের লট যুক্ত হয়েছে!' : 'Harvest lot listed!'
+        );
+      }
+      setModalVisible(false);
+      fetchDashboardData();
+    } catch (err) {
+      Alert.alert(t.error, err.message || 'Failed');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Real metrics computed directly from backend responses
+  const isBuyer = user?.role === 'buyer';
+  const stat1Val = isBuyer
+    ? (summary?.demands_by_status?.open ?? summary?.open_demands?.length ?? 0)
+    : (summary?.lots_by_status?.open ?? summary?.open_lots?.length ?? 0);
+  const stat1Label = isBuyer
+    ? (lang === 'bn' ? 'খোলা চাহিদা' : 'Open Demands')
+    : t.activeLots;
+
+  const farmerOffersSum = Array.isArray(summary?.open_lots)
+    ? summary.open_lots.reduce((acc, l) => acc + (l.offers_count || 0), 0)
+    : 0;
+  const stat2Val = isBuyer
+    ? (summary?.orders_by_status?.confirmed ?? 0) + (summary?.orders_by_status?.delivered ?? 0)
+    : farmerOffersSum;
+  const stat2Label = isBuyer
+    ? (lang === 'bn' ? 'সক্রিয় অর্ডার' : 'Active Orders')
+    : t.openOffers;
+
+  const stat3Val = isBuyer
+    ? (summary?.reliability?.score != null ? `${summary.reliability.score}%` : (lang === 'bn' ? 'নতুন' : 'New'))
+    : (summary?.alerts_count ?? 0);
+  const stat3Label = isBuyer
+    ? (lang === 'bn' ? 'বিশ্বস্ততা' : 'Trust Score')
+    : (lang === 'bn' ? 'দাম সতর্কতা' : 'Price Alerts');
+
+  const isTablet = width >= 680;
+  const gridCardWidth = isTablet ? '31.8%' : '48%';
 
   const quickActions = [
     {
@@ -83,10 +188,10 @@ export default function DashboardScreen({ onNavigate }) {
     {
       id: 'assistant',
       title: t.aiAssistant,
-      subtitle: lang === 'bn' ? 'বাংলা ও Banglish এ প্রশ্ন করুন' : 'Bengali & Banglish Voice/AI',
+      subtitle: lang === 'bn' ? 'বাংলা ও Banglish এ প্রশ্ন করুন' : 'Bengali & Banglish AI',
       icon: 'chatbubble-ellipses-outline',
       colors: ['#8B5CF6', '#EC4899'],
-      badge: lang === 'bn' ? 'অ্যাসিস্ট্যান্ট' : 'Gemini AI',
+      badge: lang === 'bn' ? 'সহকারী' : 'Gemini AI',
     },
     {
       id: 'orders',
@@ -101,7 +206,7 @@ export default function DashboardScreen({ onNavigate }) {
   return (
     <ScrollView
       style={styles.container}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingBottom: 32 }]}
       refreshControl={
         <RefreshControl refreshing={loading} onRefresh={fetchDashboardData} tintColor={COLORS.cyan} />
       }
@@ -109,41 +214,54 @@ export default function DashboardScreen({ onNavigate }) {
       {/* Welcome Banner */}
       <LinearGradient colors={COLORS.gradientHero} style={styles.heroCard}>
         <View style={styles.heroTop}>
-          <View>
-            <Text style={styles.welcomeText}>
-              {t.welcome}, {user?.name || (user?.role === 'farmer' ? t.farmer : t.buyer)}
+          <View style={{ flex: 1, marginRight: 8 }}>
+            <Text style={styles.welcomeText} numberOfLines={1}>
+              {t.welcome}, {displayName}
             </Text>
             <Text style={styles.districtText}>
-              📍 {user?.district || 'Gazipur'}, Bangladesh
+              📍 {displayDistrict}, Bangladesh
+              {weather?.temperature_c != null ? `  •  🌤️ ${Math.round(weather.temperature_c)}°C` : ''}
             </Text>
           </View>
           <Badge
-            label={user?.role === 'buyer' ? t.buyer : t.farmer}
-            variant={user?.role === 'buyer' ? 'purple' : 'green'}
+            label={isBuyer ? t.buyer : t.farmer}
+            variant={isBuyer ? 'purple' : 'green'}
           />
         </View>
 
-        {/* Mini stats row */}
+        {/* Real Stats Row */}
         <View style={styles.statsRow}>
           <View style={styles.statBox}>
-            <Text style={styles.statNum}>{summary?.active_lots_count ?? 3}</Text>
-            <Text style={styles.statLabel}>{t.activeLots}</Text>
+            <Text style={styles.statNum}>{stat1Val}</Text>
+            <Text style={styles.statLabel} numberOfLines={1}>{stat1Label}</Text>
           </View>
           <View style={styles.statDivider} />
           <View style={styles.statBox}>
-            <Text style={styles.statNum}>{summary?.open_offers_count ?? 5}</Text>
-            <Text style={styles.statLabel}>{t.openOffers}</Text>
+            <Text style={styles.statNum}>{stat2Val}</Text>
+            <Text style={styles.statLabel} numberOfLines={1}>{stat2Label}</Text>
           </View>
           <View style={styles.statDivider} />
           <View style={styles.statBox}>
-            <Text style={[styles.statNum, { color: COLORS.neonGreen }]}>
-              {summary?.buyer_reliability_score ? `${summary.buyer_reliability_score}%` : '94%'}
-            </Text>
-            <Text style={styles.statLabel}>
-              {lang === 'bn' ? 'বিশ্বস্ততা' : 'Trust Score'}
-            </Text>
+            <Text style={[styles.statNum, { color: COLORS.neonGreen }]}>{stat3Val}</Text>
+            <Text style={styles.statLabel} numberOfLines={1}>{stat3Label}</Text>
           </View>
         </View>
+
+        {/* Quick Post Button */}
+        {user?.role !== 'admin' && (
+          <TouchableOpacity
+            style={styles.quickPostBtn}
+            onPress={() => setModalVisible(true)}
+            activeOpacity={0.85}
+          >
+            <Ionicons name="add-circle" size={18} color="#06121E" />
+            <Text style={styles.quickPostText}>
+              {isBuyer
+                ? (lang === 'bn' ? 'নতুন পাইকারি চাহিদা পোস্ট করুন' : 'Post New Bulk Demand')
+                : (lang === 'bn' ? 'বিক্রির জন্য ফসলের লট যুক্ত করুন' : 'List Harvest Lot for Sale')}
+            </Text>
+          </TouchableOpacity>
+        )}
       </LinearGradient>
 
       {/* Section: Quick Actions */}
@@ -160,7 +278,7 @@ export default function DashboardScreen({ onNavigate }) {
             key={action.id}
             activeOpacity={0.8}
             onPress={() => onNavigate(action.id)}
-            style={styles.gridItem}
+            style={[styles.gridItem, { width: gridCardWidth }]}
           >
             <LinearGradient
               colors={['rgba(255, 255, 255, 0.05)', 'rgba(255, 255, 255, 0.01)']}
@@ -196,18 +314,20 @@ export default function DashboardScreen({ onNavigate }) {
           <View style={styles.placeholderRow}>
             <Ionicons name="stats-chart-outline" size={20} color={COLORS.cyan} />
             <Text style={styles.placeholderText}>
-              {lang === 'bn' ? 'বাজার দর লোড হচ্ছে...' : 'Loading market prices...'}
+              {loading
+                ? (lang === 'bn' ? 'বাজার দর লোড হচ্ছে...' : 'Loading market prices...')
+                : (lang === 'bn' ? 'রিফ্রেশ করতে নিচে টানুন' : 'Pull down to refresh market prices')}
             </Text>
           </View>
         ) : (
           todayPrices.map((p, idx) => {
-            const priceVal = Number(p.price_bdt_kg ?? p.price ?? 85).toFixed(1);
+            const priceVal = Number(p.price_bdt_kg ?? p.price ?? 0).toFixed(1);
             const changeVal = Number(p.change_1d_pct ?? p.change_pct ?? 0);
             const marketText = p.market || 'Dhaka';
 
             return (
               <View
-                key={idx}
+                key={`${p.crop}-${idx}`}
                 style={[
                   styles.priceRow,
                   idx < todayPrices.length - 1 && styles.priceRowBorder,
@@ -222,10 +342,7 @@ export default function DashboardScreen({ onNavigate }) {
                   <Text
                     style={[
                       styles.priceChange,
-                      {
-                        color:
-                          changeVal >= 0 ? COLORS.neonGreen : COLORS.dangerRed,
-                      },
+                      { color: changeVal >= 0 ? COLORS.neonGreen : COLORS.dangerRed },
                     ]}
                   >
                     {changeVal >= 0 ? `▲ +${changeVal}%` : `▼ ${changeVal}%`}
@@ -236,6 +353,87 @@ export default function DashboardScreen({ onNavigate }) {
           })
         )}
       </Card>
+
+      {/* Quick Post Lot / Demand Modal */}
+      <Modal visible={modalVisible} transparent animationType="slide" onRequestClose={() => setModalVisible(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, 20) + 8 }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>
+                {isBuyer
+                  ? (lang === 'bn' ? 'নতুন চাহিদা তৈরি করুন' : 'Create Bulk Demand')
+                  : (lang === 'bn' ? 'ফসলের লট যুক্ত করুন' : 'List Harvest Lot')}
+              </Text>
+              <TouchableOpacity onPress={() => setModalVisible(false)}>
+                <Ionicons name="close" size={24} color={COLORS.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.modalLabel}>{t.crop}</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
+              {CROPS.map((c) => (
+                <TouchableOpacity
+                  key={c}
+                  onPress={() => setFormCrop(c)}
+                  style={[styles.mChip, formCrop === c && styles.mChipActive]}
+                >
+                  <Text style={[styles.mChipText, formCrop === c && styles.mChipTextActive]}>
+                    {c.toUpperCase()}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+
+            <View style={{ flexDirection: 'row', gap: 12, marginBottom: 14 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.modalLabel}>{t.quantity}</Text>
+                <TextInput
+                  style={styles.modalInput}
+                  keyboardType="numeric"
+                  value={formQty}
+                  onChangeText={setFormQty}
+                  placeholder="500"
+                  placeholderTextColor={COLORS.textMuted}
+                />
+              </View>
+              {isBuyer && (
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.modalLabel}>{lang === 'bn' ? 'দর (৳/কেজি)' : 'Offer Price (৳/kg)'}</Text>
+                  <TextInput
+                    style={styles.modalInput}
+                    keyboardType="numeric"
+                    value={formPrice}
+                    onChangeText={setFormPrice}
+                    placeholder="85"
+                    placeholderTextColor={COLORS.textMuted}
+                  />
+                </View>
+              )}
+            </View>
+
+            <Text style={styles.modalLabel}>{t.grade}</Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 18 }}>
+              {GRADES.map((g) => (
+                <TouchableOpacity
+                  key={g}
+                  onPress={() => setFormGrade(g)}
+                  style={[styles.gradePill, formGrade === g && styles.gradePillActive]}
+                >
+                  <Text style={[styles.mChipText, formGrade === g && styles.mChipTextActive]}>
+                    Grade {g}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <GradientButton
+              title={isBuyer ? (lang === 'bn' ? 'চাহিদা প্রকাশ করুন' : 'Publish Demand') : (lang === 'bn' ? 'লট যুক্ত করুন' : 'Publish Lot')}
+              onPress={handleQuickPost}
+              loading={submitting}
+            />
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -247,37 +445,37 @@ const styles = StyleSheet.create({
   },
   content: {
     padding: 16,
-    paddingBottom: 40,
   },
   heroCard: {
     borderRadius: 20,
     padding: 18,
     borderWidth: 1,
-    borderColor: COLORS.borderAccent,
-    marginBottom: 22,
+    borderColor: COLORS.borderGlow,
+    marginBottom: 20,
   },
   heroTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: 16,
+    marginBottom: 18,
   },
   welcomeText: {
-    fontSize: 18,
+    fontSize: 19,
     fontWeight: '800',
     color: COLORS.textPrimary,
   },
   districtText: {
-    fontSize: 12,
-    color: COLORS.cyan,
-    marginTop: 3,
+    fontSize: 12.5,
+    color: COLORS.textSecondary,
+    marginTop: 4,
   },
   statsRow: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(0, 0, 0, 0.4)',
+    backgroundColor: 'rgba(7, 11, 20, 0.55)',
     borderRadius: 14,
-    paddingVertical: 12,
-    alignItems: 'center',
+    padding: 12,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
   },
   statBox: {
     flex: 1,
@@ -286,7 +484,7 @@ const styles = StyleSheet.create({
   statNum: {
     fontSize: 18,
     fontWeight: '800',
-    color: COLORS.textPrimary,
+    color: COLORS.cyan,
   },
   statLabel: {
     fontSize: 11,
@@ -295,11 +493,26 @@ const styles = StyleSheet.create({
   },
   statDivider: {
     width: 1,
-    height: 24,
     backgroundColor: COLORS.borderLight,
   },
+  quickPostBtn: {
+    marginTop: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#C8F169',
+    borderRadius: 12,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+  },
+  quickPostText: {
+    color: '#06121E',
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
   sectionHeader: {
-    marginBottom: 12,
+    marginBottom: 10,
   },
   titleRow: {
     flexDirection: 'row',
@@ -308,7 +521,7 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '800',
     color: COLORS.textPrimary,
   },
   sectionSub: {
@@ -317,38 +530,38 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   viewAllText: {
-    fontSize: 12,
+    fontSize: 13,
+    fontWeight: '700',
     color: COLORS.cyan,
-    fontWeight: '600',
   },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
+    gap: 10,
     marginBottom: 20,
   },
   gridItem: {
-    width: '48%',
-    marginBottom: 12,
+    marginBottom: 2,
   },
   actionCard: {
-    backgroundColor: COLORS.bgCard,
     borderRadius: 16,
-    padding: 12,
+    padding: 14,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
-    minHeight: 148,
+    minHeight: 128,
     justifyContent: 'space-between',
   },
   actionTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    marginBottom: 10,
   },
   iconCircle: {
     width: 36,
     height: 36,
-    borderRadius: 12,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -360,19 +573,19 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '700',
     color: COLORS.textPrimary,
-    marginTop: 6,
+    marginBottom: 4,
   },
   actionSub: {
     fontSize: 11,
     color: COLORS.textMuted,
     lineHeight: 15,
-    marginTop: 2,
   },
   placeholderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingVertical: 10,
+    justifyContent: 'center',
+    gap: 10,
+    paddingVertical: 14,
   },
   placeholderText: {
     color: COLORS.textMuted,
@@ -382,7 +595,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 10,
+    paddingVertical: 11,
   },
   priceRowBorder: {
     borderBottomWidth: 1,
@@ -394,19 +607,96 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   marketName: {
-    fontSize: 11,
+    fontSize: 11.5,
     color: COLORS.textMuted,
+    marginTop: 2,
   },
   priceCol: {
     alignItems: 'flex-end',
   },
   priceNum: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORS.cyan,
+    fontSize: 14.5,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
   },
   priceChange: {
-    fontSize: 11,
+    fontSize: 11.5,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.72)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: COLORS.bgCardSolid,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    borderTopWidth: 1,
+    borderColor: COLORS.borderGlow,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  modalTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  modalLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+    marginBottom: 6,
+  },
+  modalInput: {
+    backgroundColor: COLORS.bgInput,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: COLORS.textPrimary,
+    fontSize: 14,
+  },
+  mChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    marginRight: 8,
+  },
+  mChipActive: {
+    backgroundColor: '#10B981',
+    borderColor: '#10B981',
+  },
+  mChipText: {
+    fontSize: 12,
     fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  mChipTextActive: {
+    color: '#06121E',
+    fontWeight: '700',
+  },
+  gradePill: {
+    flex: 1,
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+  },
+  gradePillActive: {
+    backgroundColor: '#10B981',
+    borderColor: '#10B981',
   },
 });

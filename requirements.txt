@@ -4,6 +4,7 @@ motor==3.6.0
 pymongo==4.9.2
 python-multipart==0.0.20
 pydantic==2.10.4
+python-dotenv>=1.0.0
 numpy==2.5.4
 pandas==3.1.0
 scikit-learn==1.9.1

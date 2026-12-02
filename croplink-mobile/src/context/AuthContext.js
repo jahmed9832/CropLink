@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import api from '../api/agrisphereApi';
 import { TRANSLATIONS } from '../constants/translations';
 
@@ -6,31 +6,54 @@ const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [booting, setBooting] = useState(true);
+  const [bootStatus, setBootStatus] = useState('checking'); // 'checking' | 'waking' | 'ready' | 'offline'
   const [lang, setLang] = useState('bn');
   const [serverStatus, setServerStatus] = useState('waking'); // 'waking' | 'active' | 'offline'
+  const [serverUrl, setServerUrl] = useState(api.baseUrl);
+
+  const runBootSequence = useCallback(async (force = false) => {
+    setBootStatus('waking');
+    setServerStatus('waking');
+    const ok = await api.wakeUpServer((st) => {
+      setServerStatus(st);
+      if (st === 'active') setBootStatus('ready');
+      else if (st === 'offline') setBootStatus('offline');
+      else setBootStatus('waking');
+    }, { force });
+
+    if (ok) {
+      setBootStatus('ready');
+      setTimeout(() => {
+        setBooting(false);
+      }, 450);
+    }
+    return ok;
+  }, []);
 
   useEffect(() => {
+    let mounted = true;
     async function loadInitialData() {
       await api.init();
+      if (!mounted) return;
       setLang(api.lang);
+      setServerUrl(api.baseUrl);
 
-      // Check saved user session
       const savedUser = await api.getSavedUser();
+      if (!mounted) return;
       if (savedUser) {
         setUser(savedUser);
       }
-      setServerUrl(api.baseUrl);
-      setLoading(false);
 
-      // Trigger server wake-up check immediately
-      api.wakeUpServer((status) => {
-        setServerStatus(status);
-      });
+      // Hold the branded logo splash screen while waking up Render backend
+      await runBootSequence(false);
     }
 
     loadInitialData();
-  }, []);
+    return () => {
+      mounted = false;
+    };
+  }, [runBootSequence]);
 
   const toggleLanguage = () => {
     const newLang = lang === 'bn' ? 'en' : 'bn';
@@ -57,14 +80,16 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
   };
 
-  const [serverUrl, setServerUrl] = useState(api.baseUrl);
-
   const switchServerUrl = async (newUrl) => {
     setServerStatus('waking');
+    setBootStatus('waking');
     await api.setServerUrl(newUrl);
     setServerUrl(api.baseUrl);
-    await api.wakeUpServer(setServerStatus);
+    return runBootSequence(true);
   };
+
+  const skipSplash = () => setBooting(false);
+  const retryWake = () => runBootSequence(true);
 
   const t = TRANSLATIONS[lang] || TRANSLATIONS.bn;
 
@@ -72,7 +97,10 @@ export const AuthProvider = ({ children }) => {
     <AuthContext.Provider
       value={{
         user,
-        loading,
+        booting,
+        bootStatus,
+        skipSplash,
+        retryWake,
         lang,
         t,
         serverStatus,
@@ -82,7 +110,7 @@ export const AuthProvider = ({ children }) => {
         login,
         register,
         logout,
-        refreshServerStatus: () => api.wakeUpServer(setServerStatus),
+        refreshServerStatus: () => api.wakeUpServer(setServerStatus, { force: true }),
       }}
     >
       {children}

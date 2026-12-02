@@ -52,16 +52,13 @@ class AgriSphereApi {
         this.baseUrl = DEFAULT_SERVER_URL;
       }
     } catch (_) {}
-
-    // Instant proactive wake-up call to backend in background
-    this.wakeUpServer();
   }
 
   async setServerUrl(url) {
     this.baseUrl = url.replace(/\/+$/, '');
     await AsyncStorage.setItem(SERVER_URL_KEY, this.baseUrl);
     this.isServerAwake = false;
-    this.wakeUpServer();
+    this.isWakingUp = false;
   }
 
   setLang(lang) {
@@ -69,27 +66,37 @@ class AgriSphereApi {
     AsyncStorage.setItem(LANG_KEY, lang).catch(() => {});
   }
 
-  async wakeUpServer(onStatusChange) {
-    if (this.isServerAwake || this.isWakingUp) return;
+  async wakeUpServer(onStatusChange, { force = false, maxAttempts = 3 } = {}) {
+    if (this.isServerAwake && !force) {
+      if (onStatusChange) onStatusChange('active');
+      return true;
+    }
+    if (this.isWakingUp && !force) return false;
     this.isWakingUp = true;
     if (onStatusChange) onStatusChange('waking');
 
-    try {
-      const res = await this.health();
-      if (res && res.status === 'ok') {
-        this.isServerAwake = true;
-        this.isWakingUp = false;
-        if (onStatusChange) onStatusChange('active');
-        return true;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const res = await this.health(attempt === 1 ? 45000 : 25000);
+        if (res && (res.status === 'ok' || res.status === 'degraded')) {
+          this.isServerAwake = true;
+          this.isWakingUp = false;
+          if (onStatusChange) onStatusChange('active');
+          return true;
+        }
+      } catch (_) {
+        if (attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 1500));
+        }
       }
-    } catch (_) {
-      this.isWakingUp = false;
-      if (onStatusChange) onStatusChange('offline');
-      return false;
     }
+
+    this.isWakingUp = false;
+    if (onStatusChange) onStatusChange('offline');
+    return false;
   }
 
-  async request(path, options = {}) {
+  async request(path, options = {}, customTimeoutMs = TIMEOUT_MS) {
     const url = `${this.baseUrl}${path}`;
     const headers = {
       'Accept-Language': this.lang,
@@ -116,7 +123,7 @@ class AgriSphereApi {
     }
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    const timeoutId = setTimeout(() => controller.abort(), customTimeoutMs);
 
     try {
       const res = await fetch(url, {
@@ -142,7 +149,6 @@ class AgriSphereApi {
         throw new ApiError(res.status, msg);
       }
 
-      // If successful, we know the server is awake
       this.isServerAwake = true;
       return data;
     } catch (err) {
@@ -155,22 +161,32 @@ class AgriSphereApi {
   }
 
   // Health
-  health() {
-    return this.request('/health', { method: 'GET' });
+  health(timeoutMs = TIMEOUT_MS) {
+    return this.request('/health', { method: 'GET' }, timeoutMs);
   }
 
   // Auth
+  async _hydrateUser(data) {
+    if (data.token) {
+      this.token = data.token;
+      await AsyncStorage.setItem(TOKEN_KEY, data.token);
+      try {
+        const me = await this.request('/auth/me');
+        if (me?.profile) data.profile = me.profile;
+        if (me?.user_id) data.user_id = me.user_id;
+        if (me?.role) data.role = me.role;
+      } catch (_) {}
+      await AsyncStorage.setItem(USER_KEY, JSON.stringify(data));
+    }
+    return data;
+  }
+
   async register({ name, phone, password, role = 'farmer', district = 'Gazipur' }) {
     const data = await this.request('/auth/register', {
       method: 'POST',
       body: JSON.stringify({ name, phone, password, role, district }),
     });
-    if (data.token) {
-      this.token = data.token;
-      await AsyncStorage.setItem(TOKEN_KEY, data.token);
-      await AsyncStorage.setItem(USER_KEY, JSON.stringify(data));
-    }
-    return data;
+    return this._hydrateUser(data);
   }
 
   async login({ phone, password }) {
@@ -178,24 +194,7 @@ class AgriSphereApi {
       method: 'POST',
       body: JSON.stringify({ phone, password }),
     });
-    if (data.token) {
-      this.token = data.token;
-      await AsyncStorage.setItem(TOKEN_KEY, data.token);
-      try {
-        const me = await this.request('/auth/me');
-        if (me && me.profile) {
-          data.profile = me.profile;
-        }
-        if (me && me.user_id) {
-          data.user_id = me.user_id;
-        }
-        if (me && me.role) {
-          data.role = me.role;
-        }
-      } catch (_) {}
-      await AsyncStorage.setItem(USER_KEY, JSON.stringify(data));
-    }
-    return data;
+    return this._hydrateUser(data);
   }
 
   async logout() {
@@ -213,7 +212,7 @@ class AgriSphereApi {
     }
   }
 
-  // Dashboard
+  // Dashboard & Weather
   getFarmerDashboard(farmerId) {
     return this.request(`/dashboard/farmer/${farmerId}`);
   }
@@ -222,7 +221,11 @@ class AgriSphereApi {
     return this.request(`/dashboard/buyer/${buyerId}`);
   }
 
-  // Prices & Forecast
+  getWeather(district = 'Dhaka') {
+    return this.request(`/weather?district=${encodeURIComponent(district)}`);
+  }
+
+  // Prices & Forecast & Demand Radar
   getTodayPrices(market = '') {
     const query = market ? `?market=${encodeURIComponent(market)}` : '';
     return this.request(`/prices/today${query}`);
@@ -236,7 +239,12 @@ class AgriSphereApi {
     return this.request(`/forecast?crop=${encodeURIComponent(crop)}&market=${encodeURIComponent(market)}`);
   }
 
-  // Core Decision Engine
+  getDemandRadar(crop = '') {
+    const q = crop ? `?crop=${encodeURIComponent(crop)}` : '';
+    return this.request(`/demand-radar${q}`);
+  }
+
+  // Core Decision Engine & Loss
   decide(payload) {
     return this.request('/decision/net-profit', {
       method: 'POST',
@@ -244,19 +252,25 @@ class AgriSphereApi {
     });
   }
 
-  // Direct Base64 Photo Grading (/grade-json) - 100% reliable across all Android & iOS devices
+  assessLoss(payload) {
+    return this.request('/loss/assess', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  // Grading & Batches
   async gradePhotoBase64(base64Data, crop = 'tomato') {
     return this.request('/grade-json', {
       method: 'POST',
       body: JSON.stringify({
         photo_base64: base64Data,
-        crop: crop,
+        crop,
       }),
     });
   }
 
-  // Direct fast photo grading (/grade)
-  async gradePhotoOnly(uri) {
+  async gradePhotoOnly(uri, crop = 'tomato') {
     const formData = new FormData();
     const cleanUri = Platform.OS === 'android' ? uri : uri.replace('file://', '');
     formData.append('file', {
@@ -264,6 +278,7 @@ class AgriSphereApi {
       name: 'produce.jpg',
       type: 'image/jpeg',
     });
+    formData.append('crop', crop);
 
     return this.request('/grade', {
       method: 'POST',
@@ -271,7 +286,6 @@ class AgriSphereApi {
     });
   }
 
-  // Photo Grading & Batch creation (/batches/from-photo)
   async gradePhotoFromUri(uri, crop = 'tomato', quantityKg = 500, district = 'Gazipur', farmerId = null) {
     const formData = new FormData();
     const cleanUri = Platform.OS === 'android' ? uri : uri.replace('file://', '');
@@ -293,6 +307,17 @@ class AgriSphereApi {
       method: 'POST',
       body: formData,
     });
+  }
+
+  createBatch(payload) {
+    return this.request('/batches', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  getBatches() {
+    return this.request('/batches');
   }
 
   getBatchPassport(batchId) {
@@ -328,7 +353,7 @@ class AgriSphereApi {
     });
   }
 
-  // Pooling
+  // Pooling & Orders
   createPoolPlan(demandId) {
     return this.request('/pool/plan', {
       method: 'POST',
@@ -336,19 +361,42 @@ class AgriSphereApi {
     });
   }
 
-  setBaseUrl(url) {
-    this.baseUrl = url.replace(/\/+$/, '');
-    this.isServerAwake = false;
-    this.wakeUpServer();
+  createOrder(payload) {
+    return this.request('/orders', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   }
 
-  // AI Assistant & Voice Negotiation
+  getOrders() {
+    return this.request('/orders');
+  }
+
+  recordDelivery(orderId, payload) {
+    return this.request(`/orders/${orderId}/delivery`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  payOrder(orderId, action) {
+    return this.request(`/orders/${orderId}/payment`, {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    });
+  }
+
+  getDisputeEvidence(orderId) {
+    return this.request(`/orders/${orderId}/evidence`);
+  }
+
+  // Assistant & Negotiation & Alerts
   askAssistant(message, context = {}) {
     return this.request('/assistant/chat', {
       method: 'POST',
       body: JSON.stringify({
         text: message,
-        message: message,
+        message,
         market: context.market || 'Dhaka',
         ...context,
       }),
@@ -362,20 +410,11 @@ class AgriSphereApi {
     });
   }
 
-  // Orders & Dispute
-  getOrders() {
-    return this.request('/orders');
-  }
-
-  recordDelivery(orderId, payload) {
-    return this.request(`/orders/${orderId}/delivery`, {
+  watchAlert(payload) {
+    return this.request('/alerts/watch', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
-  }
-
-  getDisputeEvidence(orderId) {
-    return this.request(`/orders/${orderId}/evidence`);
   }
 
   getAlerts(farmerId) {

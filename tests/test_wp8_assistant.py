@@ -22,6 +22,15 @@ def test_assistant_parse_word_boundaries():
     p4 = parse("in 2 months")
     assert p4["quantity_kg"] is None
 
+    # 5. Banglish possessives resolve properly
+    p5 = parse("tomator dam kemon thakbe?")
+    assert p5["crop"] == "tomato"
+    assert p5["intent"] == "price"
+
+    p6 = parse("500 kg alur dam koto?")
+    assert p6["crop"] == "potato"
+    assert p6["quantity_kg"] == 500.0
+
 
 def test_loss_assess_boundary_and_validation():
     # Negative inputs raise ValueError

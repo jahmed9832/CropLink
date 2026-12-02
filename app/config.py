@@ -13,7 +13,7 @@ class Settings:
     AUTH_REQUIRED: bool = os.getenv("AUTH_REQUIRED", "true").lower() == "true"
     OPENWEATHER_API_KEY: str = os.getenv("OPENWEATHER_API_KEY", "")
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
-    GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
+    GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
     ADMIN_PHONE: str = os.getenv("ADMIN_PHONE", "")
     ADMIN_PASSWORD: str = os.getenv("ADMIN_PASSWORD", "")
     SEED_DEMO: bool = os.getenv("SEED_DEMO", "false").lower() == "true"

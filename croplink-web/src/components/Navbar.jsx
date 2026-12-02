@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { Link } from '../router.jsx';
 import { ROUTES } from '../config.js';
+import { getSession } from '../api/auth.js';
 import Logo from './Logo.jsx';
 
 const LINKS = [
@@ -44,12 +45,20 @@ export default function Navbar() {
           ))}
         </nav>
         <div className="nav__actions">
-          <Link to={ROUTES.login} className="nav__login">
-            Log In
-          </Link>
-          <Link to={ROUTES.register} className="btn btn--lime btn--sm">
-            Get Started
-          </Link>
+          {getSession() ? (
+            <Link to={ROUTES.dashboard} className="btn btn--lime btn--sm">
+              Dashboard
+            </Link>
+          ) : (
+            <>
+              <Link to={ROUTES.login} className="nav__login">
+                Log In
+              </Link>
+              <Link to={ROUTES.register} className="btn btn--lime btn--sm">
+                Get Started
+              </Link>
+            </>
+          )}
         </div>
         <button className="nav__toggle" onClick={() => setOpen((o) => !o)} aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open}>
           {open ? <X size={22} /> : <Menu size={22} />}

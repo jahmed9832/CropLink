@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   View,
   Text,
@@ -8,9 +8,9 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
-  Clipboard,
   Alert,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import { COLORS } from '../constants/theme';
@@ -43,6 +43,8 @@ export default function AssistantScreen() {
   const [buyerOffer, setBuyerOffer] = useState('50');
   const [draftResult, setDraftResult] = useState(null);
   const [draftLoading, setDraftLoading] = useState(false);
+
+  const scrollRef = useRef(null);
 
   const handleSendMessage = async () => {
     if (!inputMessage.trim() || chatLoading) return;
@@ -94,11 +96,11 @@ export default function AssistantScreen() {
     }
   };
 
-  const copyToClipboard = (text) => {
-    if (Clipboard && Clipboard.setString) {
-      Clipboard.setString(text);
+  const copyToClipboard = async (text) => {
+    try {
+      await Clipboard.setStringAsync(text);
       Alert.alert(lang === 'bn' ? 'কপি হয়েছে' : 'Copied', lang === 'bn' ? 'বার্তাটি ক্লিপবোর্ডে কপি করা হয়েছে।' : 'Draft copied to clipboard.');
-    }
+    } catch (_) {}
   };
 
   return (
@@ -146,6 +148,8 @@ export default function AssistantScreen() {
           /* Assistant Chat Tab */
           <View style={styles.chatWrapper}>
             <ScrollView
+              ref={scrollRef}
+              onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
               style={styles.chatScroll}
               contentContainerStyle={{ padding: 16, paddingBottom: 20 }}
             >
