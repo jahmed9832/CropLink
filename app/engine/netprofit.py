@@ -82,7 +82,8 @@ def decide(crop, qty_kg, grade, current_price, forecast, offers=None, costs=None
         km = float(o.get("distance_km") if o.get("distance_km") is not None else km_local)
         sp = _sp(km / TRANSIT_KMH / 24 * heat_factor)
         from .reliability import payment_risk
-        risk = payment_risk(o.get("reliability", {"score": None}))
+        rel = o.get("reliability") or {}
+        risk = payment_risk(rel)
         nets = {}
         for s, hm in (("downside", 2.0), ("base", 1.0), ("best", 0.5)):
             nets[s], br = _net(sellable_kg, float(o["price_per_kg"]), 1.0, sp, km, 0, c,
@@ -90,7 +91,7 @@ def decide(crop, qty_kg, grade, current_price, forecast, offers=None, costs=None
         add(f"offer_{o.get('demand_id') or o.get('buyer_id')}",
             t("opt.offer", name=o.get("buyer_name") or o.get("buyer_id") or "", price=o["price_per_kg"]), "offer", nets,
             {"breakdown": br, "payment_risk_pct": round(risk * 100, 1), "sellable_kg": sellable_kg,
-             "reliability_label": o.get("reliability", {}).get("label", "limited_history"),
+             "reliability_label": rel.get("label", "limited_history"),
              "demand_id": o.get("demand_id"), "buyer_id": o.get("buyer_id")})
 
     options.sort(key=lambda x: x["net"]["base"], reverse=True)

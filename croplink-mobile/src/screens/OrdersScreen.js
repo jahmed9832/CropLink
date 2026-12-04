@@ -25,6 +25,7 @@ export default function OrdersScreen() {
   const insets = useSafeAreaInsets();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   // Evidence Modal
   const [selectedEvidence, setSelectedEvidence] = useState(null);
@@ -42,15 +43,17 @@ export default function OrdersScreen() {
 
   const loadOrders = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const res = await api.getOrders();
       setOrders(Array.isArray(res) ? res : []);
-    } catch (_) {
+    } catch (err) {
+      setLoadError(err.message || (lang === 'bn' ? 'অর্ডার তালিকা লোড করা যায়নি।' : 'Failed to load orders.'));
       setOrders([]);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [lang]);
 
   useEffect(() => {
     loadOrders();
@@ -145,6 +148,13 @@ export default function OrdersScreen() {
           {lang === 'bn' ? 'চালানের স্থিতি ও বিরোধ নিষ্পত্তি এভিডেন্স' : 'Order tracking & side-by-side dispute evidence'}
         </Text>
       </View>
+
+      {loadError ? (
+        <View style={styles.errorBox}>
+          <Ionicons name="alert-circle" size={16} color={COLORS.dangerRed} />
+          <Text style={styles.errorText}>{loadError}</Text>
+        </View>
+      ) : null}
 
       {loading && orders.length === 0 ? (
         <ActivityIndicator size="large" color={COLORS.cyan} style={{ marginVertical: 30 }} />
@@ -473,4 +483,14 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.04)',
   },
   gradeBtnActive: { backgroundColor: '#10B981', borderColor: '#10B981' },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    padding: 10,
+    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+    borderRadius: 8,
+    marginBottom: 12,
+  },
+  errorText: { color: COLORS.dangerRed, fontSize: 12, flex: 1 },
 });

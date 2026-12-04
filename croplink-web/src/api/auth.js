@@ -139,6 +139,8 @@ export const webApi = {
     apiRequest(`/dashboard/farmer/${encodeURIComponent(farmerId)}`, { lang }),
   getBuyerDashboard: (buyerId, lang = 'en') =>
     apiRequest(`/dashboard/buyer/${encodeURIComponent(buyerId)}`, { lang }),
+  getAdminDashboard: (lang = 'en') =>
+    apiRequest('/dashboard/admin', { lang }),
   decide: (payload, lang = 'en') =>
     apiRequest('/decision/net-profit', { method: 'POST', body: payload, lang }),
   askAssistant: (text, market = 'Dhaka', lang = 'en') =>

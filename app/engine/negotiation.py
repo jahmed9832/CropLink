@@ -42,7 +42,7 @@ def counter_offers(crop, qty, grade, current_price, forecast, offers, costs=None
     for o in offers:
         km_val = o.get("distance_km")
         km = float(km_val if km_val is not None else c["local_market_km"])
-        risk = payment_risk(o.get("reliability", {"score": None}))
+        risk = payment_risk(o.get("reliability") or {"score": None})
         mp = min_price_for_target(crop, qty, target, km, c, spoilage_per_day, heat, risk, bool(o.get("buyer_pickup")))
         offer = float(o["price_per_kg"])
         if offer >= mp and offer >= fair * 0.97:

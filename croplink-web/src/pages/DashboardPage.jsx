@@ -33,6 +33,7 @@ export default function DashboardPage() {
   const [err, setErr] = useState('');
 
   // Overview state
+  const [overviewMarket, setOverviewMarket] = useState('Dhaka');
   const [prices, setPrices] = useState([]);
   const [weather, setWeather] = useState(null);
   const [roleDash, setRoleDash] = useState(null);
@@ -49,6 +50,7 @@ export default function DashboardPage() {
   const [fcCrop, setFcCrop] = useState('tomato');
   const [fcMarket, setFcMarket] = useState('Dhaka');
   const [forecast, setForecast] = useState(null);
+  const [fcErr, setFcErr] = useState('');
 
   // Assistant + Voice state
   const [messages, setMessages] = useState([
@@ -62,6 +64,7 @@ export default function DashboardPage() {
   const [autoSpeak, setAutoSpeak] = useState(false);
   const [listening, setListening] = useState(false);
   const recogRef = useRef(null);
+  const chatLogRef = useRef(null);
 
   // Marketplace state
   const [lots, setLots] = useState([]);
@@ -102,6 +105,22 @@ export default function DashboardPage() {
     [lang],
   );
 
+  const formatLoc = (loc) => {
+    if (!loc) return 'Dhaka';
+    if (typeof loc === 'string') return loc;
+    if (loc.district) return loc.district;
+    if (loc.lat != null && loc.lon != null) return `${Number(loc.lat).toFixed(2)}, ${Number(loc.lon).toFixed(2)}`;
+    return 'Dhaka';
+  };
+
+  const toLocationPayload = (loc) => {
+    if (loc && typeof loc === 'object') {
+      if (loc.lat != null && loc.lon != null) return { lat: loc.lat, lon: loc.lon, district: loc.district };
+      if (loc.district) return { district: loc.district };
+    }
+    return { district: typeof loc === 'string' && loc.trim() ? loc.trim() : 'Dhaka' };
+  };
+
   const loadAll = useCallback(async () => {
     if (!session) return;
     setBusy(true);
@@ -109,15 +128,17 @@ export default function DashboardPage() {
     try {
       const w = await wakeServer();
       setServerOk(w.ok);
-      const loc = session.profile?.location || 'Dhaka';
+      const loc = formatLoc(session.profile?.location);
       const [pRes, wxRes, dashRes, lotsRes, demRes, ordRes] = await Promise.all([
-        webApi.getTodayPrices('', lang).catch(() => null),
+        webApi.getTodayPrices(overviewMarket, lang).catch(() => null),
         webApi.getWeather(loc, lang).catch(() => null),
         session.role === 'buyer'
           ? webApi.getBuyerDashboard(session.userId, lang).catch(() => null)
           : session.role === 'farmer'
             ? webApi.getFarmerDashboard(session.userId, lang).catch(() => null)
-            : Promise.resolve(null),
+            : session.role === 'admin'
+              ? webApi.getAdminDashboard(lang).catch(() => null)
+              : Promise.resolve(null),
         webApi.getLots(lang).catch(() => []),
         webApi.getDemands(lang).catch(() => []),
         webApi.getOrders(lang).catch(() => []),
@@ -133,7 +154,7 @@ export default function DashboardPage() {
     } finally {
       setBusy(false);
     }
-  }, [lang, session]);
+  }, [lang, session, overviewMarket]);
 
   useEffect(() => {
     loadAll();
@@ -143,8 +164,21 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (!session) return;
-    webApi.getForecast(fcCrop, fcMarket, lang).then(setForecast).catch(() => setForecast(null));
+    setFcErr('');
+    webApi
+      .getForecast(fcCrop, fcMarket, lang)
+      .then((res) => setForecast(res))
+      .catch((ex) => {
+        setForecast(null);
+        setFcErr(ex.message || 'Could not load forecast.');
+      });
   }, [fcCrop, fcMarket, lang, session]);
+
+  useEffect(() => {
+    if (chatLogRef.current) {
+      chatLogRef.current.scrollTop = chatLogRef.current.scrollHeight;
+    }
+  }, [messages, tab]);
 
   if (!session) return null;
 
@@ -240,26 +274,28 @@ export default function DashboardPage() {
     setErr('');
     try {
       const qty = Number(postQty) || 400;
-      const loc = session.profile?.location || 'Dhaka';
+      const locPayload = toLocationPayload(session.profile?.location);
       if (session.role === 'buyer') {
         await webApi.createDemand(
           {
+            buyer_id: session.userId,
             crop: postCrop,
             quantity_kg: qty,
-            min_quantity_kg: Math.max(50, Math.round(qty * 0.5)),
+            min_quantity_kg: Math.min(qty, Math.max(1, Math.round(qty * 0.5))),
             min_grade: postGrade,
             price_per_kg: Number(postPrice) || 85,
-            location: loc,
+            location: locPayload,
           },
           lang,
         );
       } else {
         await webApi.createLot(
           {
+            farmer_id: session.userId,
             crop: postCrop,
             quantity_kg: qty,
             grade: postGrade,
-            location: loc,
+            location: locPayload,
           },
           lang,
         );
@@ -272,8 +308,8 @@ export default function DashboardPage() {
     }
   };
 
-  const displayName = session.profile?.name || (session.role === 'buyer' ? 'Buyer' : 'Farmer');
-  const displayLoc = session.profile?.location || 'Dhaka';
+  const displayName = session.profile?.name || (session.role === 'buyer' ? 'Buyer' : session.role === 'admin' ? 'Admin' : 'Farmer');
+  const displayLoc = formatLoc(session.profile?.location);
 
   return (
     <div className="wapp">
@@ -319,7 +355,7 @@ export default function DashboardPage() {
             </p>
             <h1 className="wapp__title">Welcome back, {displayName}.</h1>
           </div>
-          {weather && (
+          {weather && weather.available !== false && weather.temperature_c != null && (
             <div className="wapp__wx">
               <CloudSun size={20} color="#c8f169" />
               <div>
@@ -361,7 +397,22 @@ export default function DashboardPage() {
             <div className="wapp__card">
               <h2>Account Summary</h2>
               <div className="wapp__kpis">
-                {session.role === 'buyer' ? (
+                {session.role === 'admin' ? (
+                  <>
+                    <div>
+                      <span>Open Lots</span>
+                      <strong>{roleDash?.lots_open ?? lots.length}</strong>
+                    </div>
+                    <div>
+                      <span>Open Demands</span>
+                      <strong>{roleDash?.demands_open ?? demands.length}</strong>
+                    </div>
+                    <div>
+                      <span>Open Disputes</span>
+                      <strong>{roleDash?.disputes_open?.length ?? 0}</strong>
+                    </div>
+                  </>
+                ) : session.role === 'buyer' ? (
                   <>
                     <div>
                       <span>Open Demands</span>
@@ -398,24 +449,40 @@ export default function DashboardPage() {
             </div>
 
             <div className="wapp__card">
-              <h2>Today&apos;s Wholesale Market Prices (Dhaka)</h2>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
+                <h2 style={{ margin: 0 }}>Today&apos;s Wholesale Market Prices</h2>
+                <div className="wapp__filters">
+                  <select value={overviewMarket} onChange={(e) => setOverviewMarket(e.target.value)} aria-label="Select market">
+                    {MARKETS.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
               <div className="wapp__table">
                 {prices.length === 0 ? (
                   <p className="auth__sub">{busy ? 'Loading live prices...' : 'No price rows available.'}</p>
                 ) : (
-                  prices.map((p) => (
-                    <div key={`${p.crop}-${p.market}`} className="wapp__row">
-                      <span>
-                        <strong>{p.crop.toUpperCase()}</strong> · {p.market}
-                      </span>
-                      <span>
-                        ৳{Number(p.price_bdt_kg ?? p.price).toFixed(1)}/kg{' '}
-                        <em className={p.change_1d_pct >= 0 ? 'lime' : ''}>
-                          {p.change_1d_pct >= 0 ? `+${p.change_1d_pct}%` : `${p.change_1d_pct}%`}
-                        </em>
-                      </span>
-                    </div>
-                  ))
+                  prices.map((p) => {
+                    const chg = p.change_1d_pct;
+                    return (
+                      <div key={`${p.crop}-${p.market}`} className="wapp__row">
+                        <span>
+                          <strong>{p.crop.toUpperCase()}</strong> · {p.market}
+                        </span>
+                        <span>
+                          ৳{Number(p.price_bdt_kg ?? p.price).toFixed(1)}/kg{' '}
+                          {chg != null && (
+                            <em className={chg >= 0 ? 'lime' : ''}>
+                              {chg >= 0 ? `+${chg}%` : `${chg}%`}
+                            </em>
+                          )}
+                        </span>
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </div>
@@ -518,7 +585,9 @@ export default function DashboardPage() {
                 ))}
               </select>
             </div>
-            {forecast ? (
+            {fcErr ? (
+              <p className="auth__error" style={{ marginTop: 14 }}>{fcErr}</p>
+            ) : forecast ? (
               <div className="wapp__kpis" style={{ marginTop: 18 }}>
                 <div>
                   <span>Current Price</span>
@@ -562,7 +631,7 @@ export default function DashboardPage() {
                 {autoSpeak ? 'Auto-Speak ON' : 'Auto-Speak OFF'}
               </button>
             </div>
-            <div className="wapp__chat-log">
+            <div className="wapp__chat-log" ref={chatLogRef}>
               {messages.map((m, i) => (
                 <div key={i} className={`wapp__msg ${m.sender === 'user' ? 'is-user' : ''}`}>
                   <div>{m.text}</div>
@@ -677,7 +746,7 @@ export default function DashboardPage() {
                 {lots.slice(0, 6).map((l) => (
                   <div key={l.id} className="wapp__row">
                     <span>
-                      <strong>{l.crop.toUpperCase()}</strong> · Grade {l.grade} · {l.location}
+                      <strong>{l.crop.toUpperCase()}</strong> · Grade {l.grade} · {formatLoc(l.location)}
                     </span>
                     <span>
                       {l.quantity_kg} kg ({l.status})

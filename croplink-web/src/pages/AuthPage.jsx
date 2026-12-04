@@ -53,7 +53,7 @@ export default function AuthPage({ mode }) {
             phone: phone.trim(),
             password,
             role,
-            district: f.get('district').trim(),
+            district: f.get('district').trim() || 'Dhaka',
           });
       setSession(s);
       navigate(ROUTES.dashboard);

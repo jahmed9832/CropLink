@@ -298,7 +298,19 @@ class AgriSphereApi {
     });
     formData.append('crop', crop);
     formData.append('quantity_kg', String(quantityKg));
-    formData.append('district', district);
+    if (district && typeof district === 'object') {
+      if (district.lat != null && district.lon != null) {
+        formData.append('lat', String(district.lat));
+        formData.append('lon', String(district.lon));
+      }
+      if (district.district) {
+        formData.append('district', String(district.district));
+      } else if (district.lat == null || district.lon == null) {
+        formData.append('district', 'Dhaka');
+      }
+    } else {
+      formData.append('district', String(district || 'Gazipur'));
+    }
     if (farmerId) {
       formData.append('farmer_id', farmerId);
     }

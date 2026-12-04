@@ -267,8 +267,8 @@
 .auth__done p { color: var(--muted); }
 .auth__done .btn { justify-self: start; }
 .auth label { display: grid; gap: 6px; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.04em; color: var(--muted); }
-.auth input { padding: 0.8rem 0.95rem; border-radius: 12px; border: 1px solid rgba(244, 241, 232, 0.18); background: rgba(244, 241, 232, 0.06); font-size: 1rem; outline: none; transition: border-color 0.25s; }
-.auth input:focus { border-color: var(--lime); }
+.auth input, .auth select { padding: 0.8rem 0.95rem; border-radius: 12px; border: 1px solid rgba(244, 241, 232, 0.18); background: rgba(244, 241, 232, 0.06); font-size: 1rem; outline: none; transition: border-color 0.25s; }
+.auth input:focus, .auth select:focus { border-color: var(--lime); }
 .auth__error { padding: 0.7rem 0.9rem; border-radius: 10px; background: rgba(240, 165, 143, 0.12); border: 1px solid rgba(240, 165, 143, 0.4); color: #f6b8a6; font-size: 0.86rem; }
 .auth__switch { text-align: center; font-size: 0.88rem; color: var(--muted); }
 .auth__switch a { color: var(--lime); font-weight: 700; }
@@ -294,7 +294,7 @@
 .wapp__tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
 .wapp__tab { display: inline-flex; align-items: center; gap: 7px; padding: 10px 16px; border-radius: 999px; border: 1px solid var(--hair); background: rgba(244, 241, 232, 0.04); color: var(--muted); font-size: 0.88rem; font-weight: 600; }
 .wapp__tab.is-on { background: var(--lime); color: var(--bg); border-color: var(--lime); }
-.wapp__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+.wapp__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 20px; }
 .wapp__card { padding: 22px; border-radius: 20px; border: 1px solid var(--hair); background: rgba(16, 45, 34, 0.42); }
 .wapp__card h2 { font-family: var(--display); font-size: 1.15rem; margin-bottom: 16px; }
 .wapp__kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
@@ -302,7 +302,7 @@
 .wapp__kpis span { display: block; font-size: 0.78rem; color: var(--muted); }
 .wapp__kpis strong { display: block; font-family: var(--display); font-size: 1.5rem; margin-top: 4px; }
 .wapp__table { display: grid; gap: 10px; }
-.wapp__row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--hair); background: rgba(7, 21, 15, 0.5); font-size: 0.9rem; }
+.wapp__row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--hair); background: rgba(7, 21, 15, 0.5); font-size: 0.9rem; }
 .wapp__row em { font-style: normal; font-size: 0.8rem; color: var(--muted); margin-left: 6px; }
 .wapp__form { display: grid; gap: 14px; }
 .wapp__form label { display: grid; gap: 6px; font-size: 0.8rem; font-weight: 700; color: var(--muted); }
@@ -317,8 +317,8 @@
 .wapp__chat-log { display: grid; gap: 10px; max-height: 360px; overflow-y: auto; padding: 12px; border-radius: 14px; border: 1px solid var(--hair); background: rgba(7, 21, 15, 0.6); margin-bottom: 12px; }
 .wapp__msg { max-width: 85%; padding: 10px 14px; border-radius: 14px; background: rgba(244, 241, 232, 0.08); justify-self: start; font-size: 0.92rem; white-space: pre-wrap; }
 .wapp__msg.is-user { background: rgba(200, 241, 105, 0.18); border: 1px solid rgba(200, 241, 105, 0.35); justify-self: end; }
-.wapp__chat-bar { display: flex; gap: 10px; }
-.wapp__chat-bar input { flex: 1; min-width: 0; }
+.wapp__chat-bar { display: flex; flex-wrap: wrap; gap: 10px; }
+.wapp__chat-bar input { flex: 1 1 200px; min-width: 0; }
 
 /* ===================== responsive ===================== */
 @media (max-width: 959px) {

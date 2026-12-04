@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from . import auth
 from .config import settings
 from .db import new_id, now_iso
+from .engine.constants import dhaka_today
 
 logger = logging.getLogger("croplink.seed")
 
@@ -47,7 +48,7 @@ async def seed_demo(db):
     f3 = await _user(db, "farmer", "Salma Begum", "01700000012", "Mymensingh", demo_pw)
     b1 = await _user(db, "buyer", "Karwan Wholesale", "01700000002", "Dhaka", demo_pw, "wholesaler")
     b2 = await _user(db, "buyer", "Chattogram Hotel Supply", "01700000021", "Chattogram", demo_pw, "hotel")
-    today = date.today()
+    today = dhaka_today()
 
     async def lot(fid, crop, kg, grade, loc, days_ago=1):
         d = {"id": new_id("lot"), "farmer_id": fid, "crop": crop, "quantity_kg": kg, "grade": grade, "location": loc,

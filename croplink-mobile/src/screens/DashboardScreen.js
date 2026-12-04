@@ -45,7 +45,15 @@ export default function DashboardScreen({ onNavigate }) {
     user?.profile?.name ||
     user?.name ||
     (user?.role === 'buyer' ? t.buyer : t.farmer);
-  const displayDistrict = user?.profile?.location || user?.district || 'Dhaka';
+  const rawLocation = user?.profile?.location || user?.district || 'Dhaka';
+  const displayDistrict =
+    typeof rawLocation === 'object'
+      ? (rawLocation.district || (rawLocation.lat != null && rawLocation.lon != null ? `${Number(rawLocation.lat).toFixed(2)}, ${Number(rawLocation.lon).toFixed(2)}` : 'Dhaka'))
+      : rawLocation;
+  const locationPayload =
+    typeof rawLocation === 'object'
+      ? (rawLocation.lat != null && rawLocation.lon != null ? { lat: rawLocation.lat, lon: rawLocation.lon, district: rawLocation.district } : { district: rawLocation.district || 'Dhaka' })
+      : { district: String(rawLocation || 'Dhaka') };
 
   const fetchDashboardData = useCallback(async () => {
     setLoading(true);
@@ -93,12 +101,13 @@ export default function DashboardScreen({ onNavigate }) {
           return;
         }
         await api.createDemand({
+          buyer_id: user.user_id,
           crop: formCrop,
           quantity_kg: qtyNum,
-          min_quantity_kg: Math.max(50, Math.round(qtyNum * 0.5)),
+          min_quantity_kg: Math.min(qtyNum, Math.max(1, Math.round(qtyNum * 0.5))),
           min_grade: formGrade,
           price_per_kg: priceNum,
-          location: displayDistrict,
+          location: locationPayload,
         });
         Alert.alert(
           t.success,
@@ -106,10 +115,11 @@ export default function DashboardScreen({ onNavigate }) {
         );
       } else {
         await api.createLot({
+          farmer_id: user.user_id,
           crop: formCrop,
           quantity_kg: qtyNum,
           grade: formGrade,
-          location: displayDistrict,
+          location: locationPayload,
         });
         Alert.alert(
           t.success,

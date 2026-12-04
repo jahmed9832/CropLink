@@ -38,8 +38,9 @@
     ],
     "extra": {
       "eas": {
-        "projectId": "bfdc9cee-9a2d-4a41-a8b0-d9a40ba0e576"
+        "projectId": "ad6a2a41-978c-46be-9668-5eb9216b7c59"
       }
-    }
+    },
+    "owner": "nabil19s-team"
   }
 }

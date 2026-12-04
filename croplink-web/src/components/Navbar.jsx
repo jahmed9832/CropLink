@@ -71,12 +71,20 @@ export default function Navbar() {
             {l.label}
           </a>
         ))}
-        <Link to={ROUTES.login} onClick={close} style={{ '--i': 3 }} tabIndex={open ? 0 : -1}>
-          Log In
-        </Link>
-        <Link to={ROUTES.register} className="btn btn--lime" onClick={close} style={{ '--i': 4 }} tabIndex={open ? 0 : -1}>
-          Get Started
-        </Link>
+        {getSession() ? (
+          <Link to={ROUTES.dashboard} className="btn btn--lime" onClick={close} style={{ '--i': 3 }} tabIndex={open ? 0 : -1}>
+            Dashboard
+          </Link>
+        ) : (
+          <>
+            <Link to={ROUTES.login} onClick={close} style={{ '--i': 3 }} tabIndex={open ? 0 : -1}>
+              Log In
+            </Link>
+            <Link to={ROUTES.register} className="btn btn--lime" onClick={close} style={{ '--i': 4 }} tabIndex={open ? 0 : -1}>
+              Get Started
+            </Link>
+          </>
+        )}
       </div>
     </header>
   );

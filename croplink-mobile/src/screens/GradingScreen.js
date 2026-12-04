@@ -133,14 +133,17 @@ export default function GradingScreen() {
             user?.user_id
           );
           if (bp) {
+            const batchObj = bp.batch || bp;
+            const gradingObj = bp.grading || bp;
             setGradeResult({
-              grade: bp.grade || bp.grading?.grade || 'A',
-              confidence: bp.grade_confidence ?? bp.grading?.confidence ?? 0.88,
-              needs_manual_review: bp.grading?.needs_manual_review ?? false,
+              grade: batchObj.grade || gradingObj.grade || 'A',
+              confidence: batchObj.grade_confidence ?? gradingObj.confidence ?? 0.88,
+              needs_manual_review: gradingObj.needs_manual_review ?? false,
               crop: selectedCrop,
             });
-            const pass = await api.getBatchPassport(bp.id || bp.batch_id).catch(() => bp);
-            setPassport(pass || bp);
+            const batchId = batchObj.id || bp.batch_id;
+            const pass = batchId ? await api.getBatchPassport(batchId).catch(() => batchObj) : batchObj;
+            setPassport(pass || batchObj);
             return;
           }
         } catch (_) {
@@ -177,12 +180,16 @@ export default function GradingScreen() {
     }
     setPassportLoading(true);
     try {
-      const district = user?.profile?.location || user?.district || 'Gazipur';
+      const rawLoc = user?.profile?.location || user?.district || 'Gazipur';
+      const locPayload =
+        typeof rawLoc === 'object'
+          ? (rawLoc.lat != null && rawLoc.lon != null ? { lat: rawLoc.lat, lon: rawLoc.lon, district: rawLoc.district } : { district: rawLoc.district || 'Gazipur' })
+          : { district: String(rawLoc || 'Gazipur') };
       const created = await api.createBatch({
         farmer_id: user.user_id,
         crop: gradeResult.crop || selectedCrop,
         quantity_kg: parseFloat(quantityKg) || 400,
-        location: district,
+        location: locPayload,
         grade: gradeResult.grade || 'B',
         grade_confidence: gradeResult.confidence ?? 0.85,
       });
@@ -374,24 +381,30 @@ export default function GradingScreen() {
               <View style={styles.qrContainer}>
                 <View style={styles.qrBox}>
                   <View style={styles.qrWhiteFrame}>
-                    <VisualQrMatrix seedText={passport.passport_hash || passport.tamper_evident_hash || passport.id || 'batch'} />
+                    <VisualQrMatrix seedText={passport.hash || passport.passport_hash || passport.tamper_evident_hash || passport.batch_id || passport.id || 'batch'} />
                   </View>
                   <Text style={styles.qrText}>TAMPER-EVIDENT SHA-256 PASSPORT</Text>
                   <Text style={styles.hashString}>
-                    {(passport.passport_hash || passport.tamper_evident_hash || '').slice(0, 32)}...
+                    {(passport.hash || passport.passport_hash || passport.tamper_evident_hash || '').slice(0, 32)}...
                   </Text>
                 </View>
               </View>
 
               <View style={styles.passportDetails}>
                 <Text style={styles.pDetailText}>
-                  📍 {lang === 'bn' ? 'উৎপাদন স্থান:' : 'Origin:'} {passport.origin || passport.location || 'Gazipur'}
+                  📍 {lang === 'bn' ? 'উৎপাদন স্থান:' : 'Origin:'}{' '}
+                  {(() => {
+                    const orig = passport.origin || passport.location;
+                    if (!orig) return 'Gazipur';
+                    if (typeof orig === 'string') return orig;
+                    return orig.district || (orig.lat != null ? `${Number(orig.lat).toFixed(2)}, ${Number(orig.lon).toFixed(2)}` : 'Gazipur');
+                  })()}
                 </Text>
                 <Text style={styles.pDetailText}>
-                  ⚖️ {t.quantity}: {passport.quantity_kg ?? quantityKg} kg
+                  ⚖️ {t.quantity}: {passport.record?.quantity_kg ?? passport.quantity_kg ?? quantityKg} kg
                 </Text>
                 <Text style={styles.pDetailText}>
-                  🗓️ {lang === 'bn' ? 'তারিখ:' : 'Harvest Date:'} {passport.harvest_date || 'Today'}
+                  🗓️ {lang === 'bn' ? 'তারিখ:' : 'Harvest Date:'} {passport.record?.harvest_date ?? passport.harvest_date ?? 'Today'}
                 </Text>
               </View>
             </Card>

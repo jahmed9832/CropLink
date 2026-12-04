@@ -80,6 +80,16 @@ async def language_middleware(request, call_next):
 
 
 @app.middleware("http")
+async def security_headers_middleware(request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    return response
+
+
+@app.middleware("http")
 async def failure_logging_middleware(request, call_next):
     import logging
     logger = logging.getLogger("croplink.http")
@@ -436,7 +446,7 @@ class ChatIn(BaseModel):
     message: Optional[str] = Field(default=None, max_length=1000)
     market: str = "Dhaka"
     farmer_id: Optional[str] = None
-    quantity_kg: Optional[float] = None
+    quantity_kg: Optional[float] = Field(default=None, gt=0)
     grade: Literal["A", "B", "C"] = "B"
     context: Optional[dict] = None
 
@@ -573,17 +583,24 @@ async def meta(lang: Optional[str] = Query(default=None, description="bn or en")
 
 # ---------------------------------------------------------------- auth (MongoDB users)
 class RegisterIn(BaseModel):
-    name: str
-    phone: str = Field(min_length=6)
-    password: str = Field(min_length=6)
+    name: str = Field(min_length=1, max_length=120)
+    phone: str = Field(min_length=6, max_length=32)
+    password: str = Field(min_length=6, max_length=128)
     role: str = Field(description="farmer | buyer")
     district: Optional[str] = "Dhaka"
     org_type: Optional[str] = None
 
+    @field_validator("name")
+    def val_name(cls, v):
+        s = v.strip()
+        if not s:
+            raise ValueError("Name cannot be empty")
+        return s
+
 
 class LoginIn(BaseModel):
-    phone: str
-    password: str
+    phone: str = Field(min_length=1, max_length=32)
+    password: str = Field(min_length=1, max_length=128)
 
 
 # In-memory rate limiter for auth (login/register)
@@ -605,6 +622,10 @@ def _check_auth_rate_limit(keys: List[str]):
 
 def _record_auth_failure(keys: List[str]):
     now = time.time()
+    if len(AUTH_FAILURES) > 2000:
+        expired = [k for k, ts in AUTH_FAILURES.items() if not any(now - t < AUTH_RATE_LIMIT_WINDOW for t in ts)]
+        for k in expired:
+            AUTH_FAILURES.pop(k, None)
     for k in keys:
         failures = [t for t in AUTH_FAILURES.setdefault(k, []) if now - t < AUTH_RATE_LIMIT_WINDOW]
         failures.append(now)
@@ -622,6 +643,10 @@ async def register(r: RegisterIn, request: Request):
     client_ip = request.client.host if request.client else "unknown"
     rate_keys = [f"ip:{client_ip}", f"phone:{phone}"]
     _check_auth_rate_limit(rate_keys)
+
+    if len(phone) < 6:
+        _record_auth_failure(rate_keys)
+        raise HTTPException(422, "Phone number must be at least 6 digits")
 
     if r.role not in ("farmer", "buyer"):
         _record_auth_failure(rate_keys)
@@ -704,9 +729,9 @@ async def me(cred: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
 
 
 class ProfileUpdate(BaseModel):
-    name: Optional[str] = None
-    district: Optional[str] = None
-    phone: Optional[str] = None
+    name: Optional[str] = Field(default=None, max_length=120)
+    district: Optional[str] = Field(default=None, max_length=80)
+    phone: Optional[str] = Field(default=None, max_length=32)
 
 
 @public.put("/me")
@@ -719,12 +744,14 @@ async def update_me(p: ProfileUpdate, cred: Optional[HTTPAuthorizationCredential
         raise HTTPException(422, t("err.admin_edit"))
     
     fields = {}
-    if p.name:
-        fields["name"] = p.name
-    if p.district:
-        fields["location"] = p.district
-    if p.phone:
+    if p.name and p.name.strip():
+        fields["name"] = p.name.strip()
+    if p.district and p.district.strip():
+        fields["location"] = p.district.strip()
+    if p.phone is not None:
         norm_phone = auth.normalize_phone(p.phone)
+        if len(norm_phone) < 6:
+            raise HTTPException(422, "Phone number must be at least 6 digits")
         existing = await db().list("users", {"phone": norm_phone}, 1)
         if existing and existing[0]["id"] != payload["sub"]:
             raise HTTPException(409, t("err.phone_exists"))
@@ -905,8 +932,8 @@ async def create_demand(d: DemandIn, u: Optional[dict] = Depends(user_dep)):
     check_crop_market(d.crop)
     buyer = need(await db().get("buyers", d.buyer_id), "Buyer")
     doc = {"id": new_id("demand"), **d.model_dump(), "location": d.location.as_loc(),
-           "min_quantity_kg": d.min_quantity_kg or d.quantity_kg, "buyer_name": buyer["name"],
-           "status": "open", "kind": "confirmed", "created_at": now_iso()}
+           "min_quantity_kg": d.min_quantity_kg if d.min_quantity_kg is not None else d.quantity_kg,
+           "buyer_name": buyer["name"], "status": "open", "kind": "confirmed", "created_at": now_iso()}
     return await db().insert("demands", doc)
 
 
@@ -947,7 +974,7 @@ async def decision(req: DecisionIn):
     heat = 1.0 + max(0.0, temp - 25) * 0.06
     if req.farmer_location:
         for o in offers:
-            if "distance_km" not in o and o.get("location"):
+            if o.get("distance_km") is None and o.get("location"):
                 o["distance_km"] = haversine_km(req.farmer_location.as_loc(), o["location"])
     result = netprofit.decide(req.crop, req.quantity_kg, req.grade, price, fc, offers, req.costs, heat,
                               spoilage_per_day=req.spoilage_per_day)
@@ -1319,7 +1346,7 @@ async def chat(m: ChatIn):
         return {"reply": asst.fmt_decision(crop, dec, qty), "source": "rule_based", "parsed": p, "data": dec}
 
     # 2. Greeting / general intents: use Gemini if key configured, passing grounded context
-    if settings.GEMINI_API_KEY:
+    if user_text and settings.GEMINI_API_KEY:
         context = {"market": m.market, "crop": crop, "quantity_kg": qty, "grade": m.grade}
         if crop:
             try:
@@ -1493,8 +1520,9 @@ async def batch_from_photo(file: UploadFile = File(...), farmer_id: Optional[str
         raise HTTPException(422, t("err.img_bad"))
 
     loc = {"lat": lat, "lon": lon} if lat is not None and lon is not None else district
+    clean_harvest_date = _validate_iso_date(harvest_date) if harvest_date else dhaka_today().isoformat()
     doc = {"id": new_id("batch"), "farmer_id": fid, "crop": crop, "quantity_kg": quantity_kg, "location": loc,
-           "harvest_date": harvest_date or date.today().isoformat(), "grade": grading.get("grade", "B"),
+           "harvest_date": clean_harvest_date, "grade": grading.get("grade", "B"),
            "grade_confidence": grading.get("confidence", 0.85), "photo_base64": thumb, "photo_url": None, "created_at": now_iso()}
     core = {k: doc[k] for k in ("id", "farmer_id", "crop", "quantity_kg", "harvest_date", "grade", "created_at")}
     doc["passport_hash"] = hashlib.sha256(json.dumps(core, sort_keys=True).encode()).hexdigest()

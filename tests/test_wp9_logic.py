@@ -129,3 +129,31 @@ def test_m15_weekly_series_excludes_current_incomplete_week():
     series = weekly_series(orders)
     # The current week's 500 kg must be excluded from completed historical weeks
     assert 500.0 not in series
+
+
+def test_demand_preserves_zero_min_quantity(client, buyer_auth):
+    res = client.post("/demands", json={
+        "buyer_id": buyer_auth["user_id"],
+        "crop": "tomato",
+        "quantity_kg": 300,
+        "min_quantity_kg": 0,
+        "price_per_kg": 70,
+        "min_grade": "B",
+        "location": {"district": "Dhaka"}
+    }, headers=buyer_auth["headers"])
+    assert res.status_code == 200
+    assert res.json()["min_quantity_kg"] == 0
+
+
+def test_decision_computes_offer_distance_from_locations(client, farmer_headers):
+    res = client.post("/decision/net-profit", json={
+        "crop": "tomato",
+        "quantity_kg": 200,
+        "grade": "A",
+        "market": "Dhaka",
+        "farmer_location": {"district": "Bogura"},
+        "offers": [{"buyer_id": "b_far", "price_per_kg": 90, "location": "Chattogram"}]
+    }, headers=farmer_headers)
+    assert res.status_code == 200
+    offers = res.json()["matched_offers"]
+    assert offers[0]["distance_km"] > 100

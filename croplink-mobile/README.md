@@ -1,7 +1,7 @@
 # CropLink - AI-Powered Agriculture Mobile App (Expo React Native)
 
 Developed for **AgriSphere FairMarket / CropLink**.
-Directly connected to the live Render backend: `https://agrisphere-backend-sv5x.onrender.com`
+Directly connected to the live Render backend: `https://croplink-9jv9.onrender.com`
 
 ---
 

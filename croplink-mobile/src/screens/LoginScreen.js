@@ -119,7 +119,7 @@ export default function LoginScreen() {
                 },
               ]}
             />
-            <Text style={styles.serverText}>
+            <Text style={styles.serverText} numberOfLines={1} ellipsizeMode="tail">
               {serverStatus === 'active'
                 ? t.serverActive
                 : serverStatus === 'offline'
@@ -314,9 +314,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
     marginBottom: 20,
   },
   serverPill: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -333,6 +336,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   serverText: {
+    flexShrink: 1,
     color: COLORS.textSecondary,
     fontSize: 11,
     fontWeight: '600',

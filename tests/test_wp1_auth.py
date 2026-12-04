@@ -89,3 +89,23 @@ def test_api_key_check_uses_hmac_without_error(client, farmer_headers):
         assert r_ok.status_code == 200
     finally:
         settings.API_KEY = old_key
+
+
+def test_security_headers_present(client):
+    r = client.get("/health")
+    assert r.headers.get("x-content-type-options") == "nosniff"
+    assert r.headers.get("x-frame-options") == "DENY"
+    assert r.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
+
+
+def test_token_with_non_hs256_alg_rejected(client):
+    def b64(b):
+        return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+    head = b64(json.dumps({"alg": "none", "typ": "JWT"}).encode())
+    body = b64(json.dumps({"sub": "f_hacked", "role": "admin", "exp": int(time.time()) + 3600}).encode())
+    sig = hmac.new(settings.JWT_SECRET.encode(), f"{head}.{body}".encode(), hashlib.sha256).digest()
+    bad_token = f"{head}.{body}.{b64(sig)}"
+
+    res = client.get("/auth/me", headers={"Authorization": f"Bearer {bad_token}"})
+    assert res.status_code == 401

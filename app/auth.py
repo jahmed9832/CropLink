@@ -54,10 +54,15 @@ def create_token(sub: str, role: str, ttl_days: int = 7) -> str:
 def decode_token(token: str):
     try:
         head, body, sig = token.split(".")
+        header = json.loads(_unb64(head))
+        if not isinstance(header, dict) or header.get("alg") != "HS256":
+            return None
         calc = hmac.new(settings.JWT_SECRET.encode(), f"{head}.{body}".encode(), hashlib.sha256).digest()
         if not hmac.compare_digest(_b64(calc), sig):
             return None
         payload = json.loads(_unb64(body))
+        if not isinstance(payload, dict) or not payload.get("sub") or not payload.get("role"):
+            return None
         return payload if payload.get("exp", 0) > time.time() else None
     except Exception:
         return None

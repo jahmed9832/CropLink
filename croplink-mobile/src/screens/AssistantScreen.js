@@ -37,7 +37,7 @@ export default function AssistantScreen() {
   const [inputMessage, setInputMessage] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
 
-  // Negotiation Draft State
+  const CROPS = ['tomato', 'potato', 'onion', 'brinjal', 'chili', 'cabbage', 'rice'];
   const [negCrop, setNegCrop] = useState('tomato');
   const [negQty, setNegQty] = useState('500');
   const [prodCost, setProdCost] = useState('45');
@@ -48,6 +48,20 @@ export default function AssistantScreen() {
   const scrollRef = useRef(null);
   const [autoSpeak, setAutoSpeak] = useState(false);
   const [speakingIdx, setSpeakingIdx] = useState(null);
+
+  useEffect(() => {
+    setMessages((prev) => {
+      if (prev.length === 1 && prev[0].sender === 'bot') {
+        return [{
+          sender: 'bot',
+          text: lang === 'bn'
+            ? 'আসসালামু আলাইকুম! আমি ক্রপলিংক সহকারী। আপনি আমাকে বাজার দর, ফসল বিক্রি করার সিদ্ধান্ত বা ঝুঁকি সম্পর্কে বাংলায় যে কোনো প্রশ্ন করতে পারেন।'
+            : 'Hello! I am your CropLink Assistant. Ask me anything about crop prices, selling decisions, or post-harvest protection.',
+        }];
+      }
+      return prev;
+    });
+  }, [lang]);
 
   useEffect(() => {
     return () => {
@@ -107,15 +121,24 @@ export default function AssistantScreen() {
   };
 
   const handleGenerateDraft = async () => {
+    const qtyNum = parseFloat(negQty);
+    const costNum = parseFloat(prodCost);
+    const offerNum = parseFloat(buyerOffer);
+    if (!qtyNum || qtyNum <= 0 || isNaN(costNum) || costNum < 0 || !offerNum || offerNum <= 0) {
+      Alert.alert(
+        t.error,
+        lang === 'bn' ? 'সঠিক পরিমাণ, উৎপাদন খরচ এবং অফার মূল্য দিন।' : 'Please enter valid positive quantity, cost, and offer price.'
+      );
+      return;
+    }
     setDraftLoading(true);
     setDraftResult(null);
     try {
-      const bOffer = parseFloat(buyerOffer) || 50;
       const res = await api.draftCounterOffer({
         crop: negCrop,
-        quantity_kg: parseFloat(negQty) || 500,
-        production_cost_per_kg: parseFloat(prodCost) || 45,
-        offers: [{ price_per_kg: bOffer }],
+        quantity_kg: qtyNum,
+        production_cost_per_kg: costNum,
+        offers: [{ price_per_kg: offerNum }],
       });
       setDraftResult(res);
     } catch (err) {
@@ -290,6 +313,21 @@ export default function AssistantScreen() {
             <Card glow>
               <Text style={styles.negHeaderTitle}>{t.negotiationTitle}</Text>
               <Text style={styles.negHeaderSub}>{t.negotiationSub}</Text>
+
+              <Text style={styles.inputLabel}>{t.crop}</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+                {CROPS.map((c) => (
+                  <TouchableOpacity
+                    key={c}
+                    onPress={() => setNegCrop(c)}
+                    style={[styles.negChip, negCrop === c && styles.negChipActive]}
+                  >
+                    <Text style={[styles.negChipText, negCrop === c && styles.negChipTextActive]}>
+                      {c.toUpperCase()}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
 
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>{t.productionCost}</Text>
@@ -635,5 +673,27 @@ const styles = StyleSheet.create({
   voiceToggleActive: {
     backgroundColor: '#C8F169',
     borderColor: '#C8F169',
+  },
+  negChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
+    backgroundColor: COLORS.bgInput,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    marginRight: 8,
+  },
+  negChipActive: {
+    borderColor: COLORS.cyan,
+    backgroundColor: 'rgba(0, 242, 254, 0.15)',
+  },
+  negChipText: {
+    color: COLORS.textSecondary,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  negChipTextActive: {
+    color: COLORS.cyan,
+    fontWeight: '700',
   },
 });
