@@ -1,0 +1,174 @@
+{
+  "data_source": "AgriPriceBD",
+  "geographic_scope": "Bangladesh (National Aggregate)",
+  "market_identifier": "National",
+  "target_price_definition": "wholesale_midpoint = mean(wholesale_min, wholesale_max) in BDT/kg",
+  "total_raw_rows": 8895,
+  "total_usable_rows": 8895,
+  "crops": [
+    "chickpea",
+    "chili",
+    "cucumber",
+    "garlic",
+    "sweet_pumpkin"
+  ],
+  "date_min": "2020-07-22",
+  "date_max": "2025-06-04",
+  "files": [
+    {
+      "file": "chickpea.csv",
+      "raw_rows": 1779,
+      "product_variants_seen": {
+        "Chickpea": 1779
+      },
+      "measurement_variants_seen": {
+        "kg": 1659,
+        "KG": 120
+      },
+      "invalid_dates_dropped": 0,
+      "unmapped_crops_dropped": 0,
+      "standardized_crop": "chickpea",
+      "duplicate_dates_removed": 0,
+      "pcs_rows_seen": 0,
+      "pcs_reclassified_to_kg_by_price_continuity": 0,
+      "non_kg_rows_dropped": 0,
+      "wholesale_nonpositive_set_nan": 0,
+      "retail_nonpositive_set_nan": 0,
+      "wholesale_min_max_swapped": 3,
+      "retail_min_max_swapped": 0,
+      "wholesale_max_extreme_typos_cleared": 0,
+      "wholesale_max_extreme_typo_dates": [],
+      "rows_dropped_missing_wholesale": 0,
+      "iqr_seasonal_spikes_preserved": 0,
+      "usable_rows": 1779,
+      "date_min": "2020-07-22",
+      "date_max": "2025-06-04"
+    },
+    {
+      "file": "cucumber.csv",
+      "raw_rows": 1779,
+      "product_variants_seen": {
+        "Cucumber": 1779
+      },
+      "measurement_variants_seen": {
+        "kg": 1779
+      },
+      "invalid_dates_dropped": 0,
+      "unmapped_crops_dropped": 0,
+      "standardized_crop": "cucumber",
+      "duplicate_dates_removed": 0,
+      "pcs_rows_seen": 0,
+      "pcs_reclassified_to_kg_by_price_continuity": 0,
+      "non_kg_rows_dropped": 0,
+      "wholesale_nonpositive_set_nan": 0,
+      "retail_nonpositive_set_nan": 0,
+      "wholesale_min_max_swapped": 14,
+      "retail_min_max_swapped": 0,
+      "wholesale_max_extreme_typos_cleared": 0,
+      "wholesale_max_extreme_typo_dates": [],
+      "rows_dropped_missing_wholesale": 0,
+      "iqr_seasonal_spikes_preserved": 23,
+      "usable_rows": 1779,
+      "date_min": "2020-07-22",
+      "date_max": "2025-06-04"
+    },
+    {
+      "file": "garlic.csv",
+      "raw_rows": 1779,
+      "product_variants_seen": {
+        "Garlic Local": 1779
+      },
+      "measurement_variants_seen": {
+        "kg": 1717,
+        "KG": 53,
+        "Kg": 9
+      },
+      "invalid_dates_dropped": 0,
+      "unmapped_crops_dropped": 0,
+      "standardized_crop": "garlic",
+      "duplicate_dates_removed": 0,
+      "pcs_rows_seen": 0,
+      "pcs_reclassified_to_kg_by_price_continuity": 0,
+      "non_kg_rows_dropped": 0,
+      "wholesale_nonpositive_set_nan": 0,
+      "retail_nonpositive_set_nan": 0,
+      "wholesale_min_max_swapped": 0,
+      "retail_min_max_swapped": 0,
+      "wholesale_max_extreme_typos_cleared": 0,
+      "wholesale_max_extreme_typo_dates": [],
+      "rows_dropped_missing_wholesale": 0,
+      "iqr_seasonal_spikes_preserved": 0,
+      "usable_rows": 1779,
+      "date_min": "2020-07-22",
+      "date_max": "2025-06-04"
+    },
+    {
+      "file": "green_chilli.csv",
+      "raw_rows": 1779,
+      "product_variants_seen": {
+        "Green Chili": 1588,
+        "Green Chilli": 191
+      },
+      "measurement_variants_seen": {
+        "kg": 1668,
+        "KG": 100,
+        "Kg": 10,
+        "pcs": 1
+      },
+      "invalid_dates_dropped": 0,
+      "unmapped_crops_dropped": 0,
+      "standardized_crop": "chili",
+      "duplicate_dates_removed": 0,
+      "pcs_rows_seen": 1,
+      "pcs_reclassified_to_kg_by_price_continuity": 1,
+      "non_kg_rows_dropped": 0,
+      "wholesale_nonpositive_set_nan": 0,
+      "retail_nonpositive_set_nan": 4,
+      "wholesale_min_max_swapped": 13,
+      "retail_min_max_swapped": 8,
+      "wholesale_max_extreme_typos_cleared": 3,
+      "wholesale_max_extreme_typo_dates": [
+        "2021-01-21",
+        "2021-01-22",
+        "2021-01-23"
+      ],
+      "rows_dropped_missing_wholesale": 0,
+      "iqr_seasonal_spikes_preserved": 43,
+      "usable_rows": 1779,
+      "date_min": "2020-07-22",
+      "date_max": "2025-06-04"
+    },
+    {
+      "file": "sweet_pumpkin.csv",
+      "raw_rows": 1779,
+      "product_variants_seen": {
+        "Sweet Pumpkin": 1779
+      },
+      "measurement_variants_seen": {
+        "kg": 1779
+      },
+      "invalid_dates_dropped": 0,
+      "unmapped_crops_dropped": 0,
+      "standardized_crop": "sweet_pumpkin",
+      "duplicate_dates_removed": 0,
+      "pcs_rows_seen": 0,
+      "pcs_reclassified_to_kg_by_price_continuity": 0,
+      "non_kg_rows_dropped": 0,
+      "wholesale_nonpositive_set_nan": 0,
+      "retail_nonpositive_set_nan": 0,
+      "wholesale_min_max_swapped": 0,
+      "retail_min_max_swapped": 0,
+      "wholesale_max_extreme_typos_cleared": 0,
+      "wholesale_max_extreme_typo_dates": [],
+      "rows_dropped_missing_wholesale": 0,
+      "iqr_seasonal_spikes_preserved": 37,
+      "usable_rows": 1779,
+      "date_min": "2020-07-22",
+      "date_max": "2025-06-04"
+    }
+  ],
+  "outputs": {
+    "clean_dataset": "D:\\Professional\\hackathon\\AI coNGRESS\\CropLink\\CropLink\\data\\agriprice_bd_clean.csv",
+    "standardized_dam_prices": "D:\\Professional\\hackathon\\AI coNGRESS\\CropLink\\CropLink\\data\\dam_prices.csv"
+  }
+}

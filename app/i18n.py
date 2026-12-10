@@ -33,10 +33,13 @@ def get_lang():
 CROP_NAMES = {
     "tomato": {"bn": "টমেটো", "en": "Tomato"}, "potato": {"bn": "আলু", "en": "Potato"},
     "onion": {"bn": "পেঁয়াজ", "en": "Onion"}, "brinjal": {"bn": "বেগুন", "en": "Brinjal"},
-    "chili": {"bn": "মরিচ", "en": "Chili"}, "cabbage": {"bn": "বাঁধাকপি", "en": "Cabbage"},
+    "chili": {"bn": "কাঁচামরিচ", "en": "Green Chilli"}, "cabbage": {"bn": "বাঁধাকপি", "en": "Cabbage"},
     "rice": {"bn": "ধান/চাল", "en": "Rice"},
+    "chickpea": {"bn": "ছোলা", "en": "Chickpea"}, "cucumber": {"bn": "শসা", "en": "Cucumber"},
+    "garlic": {"bn": "রসুন", "en": "Garlic"}, "sweet_pumpkin": {"bn": "মিষ্টি কুমড়া", "en": "Sweet Pumpkin"},
 }
 MARKET_NAMES = {
+    "National": {"bn": "জাতীয় (বাংলাদেশ)", "en": "National (Bangladesh)"},
     "Dhaka": {"bn": "ঢাকা", "en": "Dhaka"}, "Chattogram": {"bn": "চট্টগ্রাম", "en": "Chattogram"},
     "Rajshahi": {"bn": "রাজশাহী", "en": "Rajshahi"}, "Bogura": {"bn": "বগুড়া", "en": "Bogura"},
     "Khulna": {"bn": "খুলনা", "en": "Khulna"},

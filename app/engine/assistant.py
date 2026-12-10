@@ -16,9 +16,13 @@ CROP_WORDS = {
     "potato": ["আলু", "আলুর", "potato", "potatoes", "alu", "alur"],
     "onion": ["পেঁয়াজ", "পেঁয়াজের", "পেয়াজ", "পেয়াজের", "onion", "onions", "peyaj", "peyajer", "piyaj", "piyajer"],
     "brinjal": ["বেগুন", "বেগুনের", "brinjal", "eggplant", "begun", "beguner"],
-    "chili": ["মরিচ", "মরিচের", "কাঁচামরিচ", "chili", "chilli", "chilies", "chillies", "morich", "moricher"],
+    "chili": ["মরিচ", "মরিচের", "কাঁচামরিচ", "কাঁচামরিচের", "কাঁচা মরিচ", "chili", "chilli", "chilies", "chillies", "green chili", "green chilli", "morich", "moricher"],
     "cabbage": ["বাঁধাকপি", "বাঁধাকপির", "বাধাকপি", "বাধাকপির", "cabbage", "badhakopi", "badhakopir"],
     "rice": ["ধান", "ধানের", "চাল", "চালের", "rice", "dhan", "dhaner", "chal", "chaler"],
+    "chickpea": ["ছোলা", "ছোলার", "বুট", "chickpea", "chickpeas", "chola", "cholar"],
+    "cucumber": ["শসা", "শসার", "cucumber", "cucumbers", "shosha", "shoshar", "sosa"],
+    "garlic": ["রসুন", "রসুনের", "garlic", "roshun", "roshuner", "rosun"],
+    "sweet_pumpkin": ["মিষ্টি কুমড়া", "মিষ্টিকুমড়া", "কুমড়া", "কুমড়ার", "sweet pumpkin", "pumpkin", "kumra", "kumrar", "misti kumra"],
 }
 SELL = ["বিক্রি", "বেচ", "bikri", "sell", "wait", "অপেক্ষা", "opekkha", "কখন", "kokhon"]
 PRICE = ["দাম", "দর", "dam", "dor", "price", "ভবিষ্যৎ"]

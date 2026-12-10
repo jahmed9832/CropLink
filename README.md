@@ -94,13 +94,47 @@ hint for every failure. It needs the demo accounts (`SEED_DEMO=true`). Unit test
 | Buyer | `01700000002` (also `01700000021`) |
 | Admin | `01700000003` |
 
-## Models and data - important limitations
-- The **price forecaster** and the **photo grader** are currently trained on **synthetic data**. Their reported metrics
-  (`models/*_metrics.json`) are not real-world accuracy; do not present them as such. To use real data, put DAM prices in
-  `data/dam_prices.csv` (`date,crop,market,price`) and labelled photos in `data/images/A|B|C/*.jpg`, delete `models/`, and re-run `python -m app.ml.train_all`.
+## Real Price Forecasting Dataset & ML Pipeline (AgriPriceBD)
+
+### Dataset Source & Selection Rationale
+- **Source**: **AgriPriceBD** — Daily Bangladesh agricultural wholesale and retail price archive (`data/raw/*.csv`).
+- **Coverage**: **8,895 daily observations** across **5 Bangladesh crops** (`chili` / Green Chilli, `chickpea`, `cucumber`, `garlic`, `sweet_pumpkin`), spanning **1,779 consecutive days** (`2020-07-22` to `2025-06-04`) with zero calendar gaps.
+- **Geographic Scope**: `National` (`Bangladesh (National Aggregate)`). Individual city/district markets (`Dhaka`, `Chattogram`, `Rajshahi`, `Bogura`, `Khulna`) are **not** present in AgriPriceBD and are never fabricated from national prices.
+- **Legacy Crops**: `tomato`, `potato`, `onion`, `brinjal`, `cabbage`, and `rice` are preserved in the API contract; without ingested real prices in MongoDB (`POST /prices`), they return `503 no_real_price_data` unless `ALLOW_SYNTHETIC_DATA=true` is explicitly set for dev/tests.
+
+### Preprocessing Pipeline (`app/ml/preprocess.py`)
+1. Standardizes column names, dates (`YYYY-MM-DD`), units (`kg`, `KG`, `Kg` -> `kg`), and product spellings (`Green Chili` / `Green Chilli` -> `chili`).
+2. Reclassifies 1 mislabeled `pcs` entry in `chili` (`2022-07-20`, 90–120 BDT) after verifying kg price continuity.
+3. Swaps inverted `min > max` bounds (wholesale: 3 `chickpea`, 14 `cucumber`, 13 `chili`; retail: 8 `chili`).
+4. Sets 4 invalid `0.0` retail rows in `chili` (`2024-01-22`..`29`) to `NaN` rather than fabricating retail prices.
+5. Clears 3 extreme 10x `wholesale_max` data-entry typos (`650.0` vs `min=50.0` / `retail_max=73.0` on `2021-01-21`..`23` in `chili`), while preserving all valid seasonal price spikes.
+6. Computes wholesale midpoint `(wholesale_min + wholesale_max) / 2` as `price` at `market="National"`, saving `data/agriprice_bd_clean.csv`, `data/dam_prices.csv`, and `models/preprocessing_report.json`.
+
+### Model Architecture & Chronological Evaluation (`app/ml/forecaster.py`)
+- **Targets**: Separate 7-day and 14-day log-ratio targets $\log(P_{t+h} / P_t)$ using causal lags (`1, 3, 7, 14`), rolling mean/std ratios (`7d, 14d, 30d`), cyclical day-of-year harmonics, and one-hot crop/market features (`MIN_HISTORY = 31` days).
+- **Splitting Protocol**: Strict chronological 70% Train / 15% Validation / 15% Test split with `h`-day embargo gaps + 3-fold expanding-window CV.
+- **Models Compared**: `naive_persistence`, `ridge`, `random_forest`, and `hist_gradient_boosting` (selected by lowest Validation RMSE).
+- **Uncertainty Ranges**: Empirical out-of-sample conformal residual quantiles (`q10`, `q90`) computed from Validation errors.
+- **Held-Out Test Results (`2024-09-03` to `2025-05-21`, n=1,305 per horizon)**:
+  - **7-Day Horizon** (selected: `ridge`): MAE **8.52 BDT/kg**, RMSE **18.77 BDT/kg** (vs Naive RMSE 19.51), MAPE **11.84%**.
+  - **14-Day Horizon** (selected: `ridge`): MAE **10.94 BDT/kg**, RMSE **20.56 BDT/kg** (vs Naive RMSE 21.22), MAPE **16.23%**.
+  - Per-crop 7d/14d test MAPE: `chickpea` (2.24% / 2.87%), `sweet_pumpkin` (8.11% / 14.27%), `garlic` (8.42% / 12.89%), `cucumber` (18.23% / 26.07%), `chili` (22.20% / 25.04%).
+
+### Reproducibility & EDA
+```powershell
+python -m app.ml.preprocess   # clean raw CSVs -> data/agriprice_bd_clean.csv & data/dam_prices.csv
+python -m app.ml.eda          # generate charts & dataset_analysis_report.md in visualizations/
+python -m app.ml.train_all    # full pipeline: preprocess + EDA + benchmark + save models + train grader
+pytest -v                     # run full backend test suite (63 tests)
+```
+
+## Remaining Limitations
+- **Photo grader** (`app/ml/grader.py`) is still trained on **synthetic data**; real-world grading accuracy cannot be claimed until retrained on labelled Bangladesh crop images in `data/images/A|B|C/*.jpg`.
+- **Geographic granularity**: AgriPriceBD prices are national aggregates (`market="National"`); city-level forecasting requires market-specific DAM ingestion via `POST /prices`.
+- **Legacy crops** (`tomato`, `potato`, `onion`, `brinjal`, `cabbage`, `rice`) lack real historical observations in the provided dataset.
+- **Spoilage rates** (`SPOILAGE_PER_DAY`) are unvalidated heuristic baseline assumptions editable by farmers in `POST /decision/net-profit`.
 - Payments are **simulated**; real bKash/Nagad escrow needs merchant access.
 - Predicted demand needs at least 8 weeks of completed orders, otherwise it reports `insufficient_data`.
-- The assistant is rule-based (prices, sell-or-wait advice, spoilage risk, negotiation). It is not a general-purpose chatbot.
 - SMS/IVR and route optimization are not implemented.
 
 ## Project layout

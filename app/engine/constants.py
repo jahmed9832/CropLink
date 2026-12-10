@@ -7,14 +7,25 @@ DHAKA_TZ = ZoneInfo("Asia/Dhaka")
 def dhaka_today() -> date:
     return datetime.now(DHAKA_TZ).date()
 
-CROPS = ["tomato", "potato", "onion", "brinjal", "chili", "cabbage", "rice"]
-MARKETS = ["Dhaka", "Chattogram", "Rajshahi", "Bogura", "Khulna"]
+CROPS = [
+    "tomato", "potato", "onion", "brinjal", "chili", "cabbage", "rice",
+    "chickpea", "cucumber", "garlic", "sweet_pumpkin",
+]
+REAL_DATA_CROPS = ["chili", "chickpea", "cucumber", "garlic", "sweet_pumpkin"]
+NATIONAL_MARKET = "National"
+MARKETS = ["National", "Dhaka", "Chattogram", "Rajshahi", "Bogura", "Khulna"]
 
-# Approx base price BDT/kg (synthetic training baseline, real DAM data dile replace hobe)
-BASE_PRICE = {"tomato": 60, "potato": 35, "onion": 55, "brinjal": 50, "chili": 120, "cabbage": 30, "rice": 52}
-# Din-protit spoilage rate (perishability) - assumption, farmer edit korte parbe
-SPOILAGE_PER_DAY = {"tomato": 0.035, "potato": 0.004, "onion": 0.006, "brinjal": 0.03,
-                    "chili": 0.03, "cabbage": 0.025, "rice": 0.0008}
+# Approx base price BDT/kg (used ONLY when ALLOW_SYNTHETIC_DATA=true for legacy dev/test fallback)
+BASE_PRICE = {
+    "tomato": 60, "potato": 35, "onion": 55, "brinjal": 50, "chili": 82, "cabbage": 30, "rice": 52,
+    "chickpea": 76, "cucumber": 35, "garlic": 108, "sweet_pumpkin": 22,
+}
+# Daily spoilage rate heuristic assumptions (unvalidated baseline defaults; farmers can override in UI/API)
+SPOILAGE_PER_DAY = {
+    "tomato": 0.035, "potato": 0.004, "onion": 0.006, "brinjal": 0.03,
+    "chili": 0.03, "cabbage": 0.025, "rice": 0.0008,
+    "chickpea": 0.001, "cucumber": 0.035, "garlic": 0.005, "sweet_pumpkin": 0.012,
+}
 GRADE_FACTOR = {"A": 1.08, "B": 1.00, "C": 0.85}
 GRADE_RANK = {"A": 3, "B": 2, "C": 1}
 
