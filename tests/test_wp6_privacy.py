@@ -34,7 +34,7 @@ def test_buyer_calling_get_farmer_gets_no_phone(client, farmer_auth, buyer_auth,
     assert "phone" in admin_resp.json()
 
 
-def test_from_photo_with_no_farmer_id_stores_token_farmer_id(client, farmer_auth):
+def test_from_photo_with_no_farmer_id_stores_token_farmer_id(client, farmer_auth, generic_grader):
     farmer_headers = farmer_auth["headers"]
     farmer_id = farmer_auth["user_id"]
     jpeg_bytes = _make_dummy_jpeg()

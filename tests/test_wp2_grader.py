@@ -38,7 +38,7 @@ def test_dark_brown_png_visible_defect_pct_bounded():
     assert 0 <= res["visible_defect_pct"] <= 100.0, f"Defect pct out of bounds: {res['visible_defect_pct']}"
 
 
-def test_valid_synthetic_jpeg_still_grades(client, farmer_headers):
+def test_valid_synthetic_jpeg_still_grades(client, farmer_headers, generic_grader):
     rng = np.random.default_rng(42)
     img = synth_image("A", rng)
     buf = io.BytesIO()
@@ -47,6 +47,7 @@ def test_valid_synthetic_jpeg_still_grades(client, farmer_headers):
 
     # Direct grader test
     g = Grader()
+    g.crop_grader = None          # plumbing test with a fake image: use the generic model, not the real-photo crop model
     res = g.grade_bytes(data, crop="tomato")
     assert res["grade"] in ("A", "B", "C")
     assert res["confidence"] > 0

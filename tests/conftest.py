@@ -120,3 +120,12 @@ def buyer_auth(client):
 @pytest.fixture(scope="session")
 def buyer_headers(buyer_auth):
     return {"Authorization": buyer_auth["Authorization"]}
+
+
+@pytest.fixture()
+def generic_grader(client):
+    """Use the generic (synthetic-data) grader so plumbing tests with fake images are not rejected as 'not a real crop'."""
+    from app.main import STATE
+    gr = STATE["grader"]; saved = gr.crop_grader; gr.crop_grader = None
+    yield
+    gr.crop_grader = saved
