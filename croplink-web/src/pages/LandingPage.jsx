@@ -7,6 +7,7 @@ import ProblemSection from '../components/ProblemSection.jsx';
 import ProductShowcase from '../components/ProductShowcase.jsx';
 import MarketIntelligence from '../components/MarketIntelligence.jsx';
 import HowItWorks from '../components/HowItWorks.jsx';
+import HardwareShowcase from '../components/HardwareShowcase.jsx';
 import VisionSection from '../components/VisionSection.jsx';
 import FinalCTA from '../components/FinalCTA.jsx';
 import Footer from '../components/Footer.jsx';
@@ -137,6 +138,7 @@ export default function LandingPage() {
         <ProblemSection ref={problemRef} />
         <ProductShowcase />
         <MarketIntelligence />
+        <HardwareShowcase />
         <HowItWorks />
         <VisionSection ref={visionRef} />
         <FinalCTA />

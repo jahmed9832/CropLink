@@ -8,6 +8,7 @@ import Logo from './Logo.jsx';
 const LINKS = [
   { href: '#platform', label: 'Platform' },
   { href: '#intelligence', label: 'Intelligence' },
+  { href: '#hardware', label: 'Hardware' },
   { href: '#vision', label: 'Our Vision' },
 ];
 
