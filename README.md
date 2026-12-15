@@ -9,7 +9,7 @@
 - **Web Platform (Landing + Interactive Hardware Simulator + Live Dashboard):** https://crop-link-sigma.vercel.app/
 - **Cloud Backend API & Docs:** https://agrisphere-backend-vb4o.onrender.com/docs
 - **Health Endpoint:** https://agrisphere-backend-vb4o.onrender.com/health
-- **Android APK (GitHub Releases):** https://github.com/jahmed9832/CropLink/releases/tag/v2.0.0
+- **Android APK (Always Latest Direct Install):** [Download Latest CropLink APK](https://github.com/jahmed9832/CropLink/releases/latest/download/CropLink-latest.apk) ([All Releases](https://github.com/jahmed9832/CropLink/releases/latest))
 
 ---
 

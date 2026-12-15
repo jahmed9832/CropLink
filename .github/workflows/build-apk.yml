@@ -62,10 +62,11 @@ jobs:
         run: |
           APK_SRC=$(ls croplink-mobile/android/app/build/outputs/apk/release/*.apk | head -n 1)
           cp "$APK_SRC" CropLink-v2.0.0.apk
+          cp "$APK_SRC" CropLink-latest.apk
           NOTES="CropLink v2.0.0 Android APK (commit ${GITHUB_SHA::7}) — SMS OTP password reset, ESP32 real-time WebSocket cold-chain monitor, 1.5s splash auto-routing, Vercel Edge failover, real-time weather, and Vision LLM photo grading."
           if gh release view v2.0.0 >/dev/null 2>&1; then
-            gh release upload v2.0.0 CropLink-v2.0.0.apk --clobber
+            gh release upload v2.0.0 CropLink-v2.0.0.apk CropLink-latest.apk --clobber
             gh release edit v2.0.0 --title "CropLink v2.0.0 Android APK" --notes "$NOTES"
           else
-            gh release create v2.0.0 CropLink-v2.0.0.apk --title "CropLink v2.0.0 Android APK" --notes "$NOTES" --target "${GITHUB_SHA}"
+            gh release create v2.0.0 CropLink-v2.0.0.apk CropLink-latest.apk --title "CropLink v2.0.0 Android APK" --notes "$NOTES" --target "${GITHUB_SHA}"
           fi
