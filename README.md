@@ -31,10 +31,12 @@ flowchart TB
     end
 
     subgraph Backend["FastAPI Cloud Backend (Render)"]
-        API["REST API + Security Guardrails (JWT HS256 / Rate Limiter / Pydantic)"]
+        API["REST API + Security Guardrails (JWT HS256 / Rate Limiter / Prompt Filter)"]
+        MCP["MCP Server (POST /mcp JSON-RPC 2.0: 4 Tools + KB Resource)"]
         WSHUB["Real-Time WebSocket Hub (/ws/device & /ws/app)"]
-        ML["AI & Decision Engines\n- Ridge Price Forecaster (AgriPriceBD)\n- Gemini Vision LLM + Local CropGrader\n- Net-Profit & Spoilage Loss Engine\n- Bilingual Assistant (BN / Banglish / EN)"]
+        ML["AI, RAG & Decision Engines\n- Ridge Price Forecaster (AgriPriceBD)\n- Gemini Vision LLM + Local CropGrader\n- Hybrid RAG (BM25-TFIDF + Bilingual Boost)\n- Net-Profit & Spoilage Loss Engine"]
         API --> ML
+        MCP --> ML
     end
 
     subgraph DataExt["Persistence & External Services"]
@@ -68,7 +70,8 @@ flowchart TB
 | **IoT Cold-Chain Monitoring** | Live storage temperature, humidity, `NH3` gas, remaining fresh hours & sudden-spike alerts | ESP32 (`DHT11` + `MQ135` + OLED + 3 buttons) over `WSS /ws/device` + interactive web simulator |
 | **Cooperative Pooling & Escrow** | Combines smallholder lots to meet bulk buyer demand with delivery evidence & dispute resolution | Full order lifecycle: `pool/plan` → `orders` → `delivery` → `payment` / `dispute/resolve` |
 | **Bilingual Voice & SMS OTP** | Bengali, Banglish & English assistant with TTS/mic + real SMS OTP password recovery | **BulkSMSBD** 6-digit hashed OTP (`PBKDF2`/`HMAC`), 60s cooldown, 5-attempt lockout |
-| **Security & Test Rigor** | HS256 JWT enforcement, `PBKDF2-SHA256` (200k), auth rate limits, `MAX_IMAGE_PIXELS` guard | `87 passed, 3 skipped` (`pytest`), live `/health` & `/docs` OpenAPI |
+| **MCP Server & Hybrid RAG** | JSON-RPC 2.0 MCP server (`croplink-mcp`) + BM25-TFIDF Hybrid RAG with citations | `POST /mcp` (4 live tools), `app/engine/rag.py` (10 chunks), `GET /evals/summary` |
+| **Security & Test Rigor** | HS256 JWT enforcement, `PBKDF2-SHA256` (200k), prompt-injection filter, `MAX_IMAGE_PIXELS` guard | `96 passed, 3 skipped` (`pytest`), live `/health`, `/evals/summary` & Web `/docs` |
 
 ---
 
@@ -80,7 +83,8 @@ flowchart TB
 - **Real-Data Market Forecasting (`GET /forecast`, `GET /prices/today`):** Trained on **AgriPriceBD** (`8,895` daily wholesale rows across `2020-07-22` to `2025-06-04` for `chickpea`, `chili`, `cucumber`, `garlic`, and `sweet_pumpkin` under `National` market).
 - **AI Photo Grading & QR Batch Passport (`POST /grade`, `POST /batches/from-photo`):** Uses **Gemini Vision (`vision_llm`)** for multi-crop grading with automatic fallback to the local **`CropGrader`** (`tomato`, `potato`, `brinjal`) and generates SHA-256 tamper-evident QR batch passports.
 - **Cooperative Supply Pooling & Simulated Escrow:** Aggregates multiple smallholder harvest lots to fulfill bulk wholesale demands, with delivery evidence reports and admin dispute resolution.
-- **Bilingual AI & Voice Assistant (`POST /assistant/chat`):** Understands **Bengali, Banglish, and English**, routes price/decision queries through grounded ML/math engines, uses Gemini for general advisory, and supports Text-to-Speech (mobile & web) + Voice Mic input (web).
+- **Bilingual AI, Hybrid RAG & Voice Assistant (`POST /assistant/chat`):** Understands **Bengali, Banglish, and English**, blocks prompt-injection attempts, routes price/decision queries through grounded ML/math engines, retrieves domain citations via **BM25-TFIDF Hybrid RAG** (`app/engine/rag.py`), uses Gemini for advisory, and supports Text-to-Speech (mobile & web) + Voice Mic input (web).
+- **Model Context Protocol Server (`GET/POST /mcp`):** Exposes `get_crop_forecast`, `calculate_net_profit`, `get_cold_chain_status`, and `get_weather_advisory` over JSON-RPC 2.0, testable interactively on the live [Web /docs Module](https://crop-link-sigma.vercel.app/docs).
 - **BulkSMSBD SMS OTP Recovery (`POST /auth/forgot-password`, `/auth/reset-password`, `/auth/change-password`):** Sends 6-digit hashed OTPs with 60s cooldown, 5-minute TTL, and brute-force rate limiting.
 
 ### 2. IoT Cold-Chain Hardware (`hardware/CropLink_Sensor/`)
