@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     name: Build CropLink APK
@@ -52,3 +55,16 @@ jobs:
           name: CropLink-Release-APK
           path: croplink-mobile/android/app/build/outputs/apk/release/*.apk
           retention-days: 30
+
+      - name: Publish APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK_SRC=$(ls croplink-mobile/android/app/build/outputs/apk/release/*.apk | head -n 1)
+          cp "$APK_SRC" CropLink-v1.0.0.apk
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release upload v1.0.0 CropLink-v1.0.0.apk --clobber
+            gh release edit v1.0.0 --title "CropLink v1.0.0 Android APK" --notes "Latest CropLink Android APK built from commit ${GITHUB_SHA::7}."
+          else
+            gh release create v1.0.0 CropLink-v1.0.0.apk --title "CropLink v1.0.0 Android APK" --notes "Latest CropLink Android APK built from commit ${GITHUB_SHA::7}." --target "${GITHUB_SHA}"
+          fi
