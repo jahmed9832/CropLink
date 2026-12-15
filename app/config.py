@@ -25,6 +25,7 @@ class Settings:
     BULKSMSBD_SENDER_ID: str = _env("BULKSMSBD_SENDER_ID", "")
     BULKSMSBD_URL: str = _env("BULKSMSBD_URL", "https://bulksmsbd.net/api/smsapi")
     OTP_TTL_SECONDS: int = int(_env("OTP_TTL_SECONDS", "300") or "300")
+    DEVICE_API_KEY: str = _env("DEVICE_API_KEY", "")
     ADMIN_PHONE: str = _env("ADMIN_PHONE", "")
     ADMIN_PASSWORD: str = _env("ADMIN_PASSWORD", "")
     SEED_DEMO: bool = _env("SEED_DEMO", "false").lower() == "true"

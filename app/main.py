@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from . import auth, i18n, seed, sms, weather
+from . import auth, hardware as hw, i18n, seed, sms, weather
 from .config import settings
 from .db import make_db, new_id, now_iso
 from .i18n import t
@@ -1932,6 +1932,258 @@ async def admin_seed_demo(u: Optional[dict] = Depends(user_dep)):
     """Demo accounts + sample data (idempotent). Normally done at startup with SEED_DEMO=true."""
     require_role(u, "admin")
     return await seed.seed_demo(db())
+
+
+# ---------------------------------------------------------------- hardware ESP32 Cold-Chain Sensor
+class DeviceCommandIn(BaseModel):
+    cmd: str = Field(min_length=1, max_length=32)
+    idx: Optional[int] = Field(default=None, ge=0, le=3)
+    crop: Optional[str] = Field(default=None, max_length=16)
+    value: Optional[Any] = None
+
+
+def _build_device_report(dev: dict, crop_override: Optional[str] = None) -> dict:
+    now_ts = time.time()
+    last_seen = float(dev.get("last_seen_ts") or 0)
+    age_s = max(0, round(now_ts - last_seen)) if last_seen else None
+    online = age_s is not None and age_s <= 45
+
+    sensors = dev.get("sensors") or {}
+    profile = dev.get("profile") or {}
+    control = dev.get("control") or {}
+    alert = dev.get("alert") or {}
+
+    device_crop_code = profile.get("code") or hw.resolve_preset(profile.get("idx", 0))["code"]
+    active_code = (crop_override or dev.get("app_selected_crop") or device_crop_code or "VEG").upper()
+    preset = hw.resolve_preset(active_code)
+    use_device_shelf = (preset["code"] == device_crop_code)
+    shelf_life = hw.estimate_shelf_life(
+        preset,
+        temp_c=sensors.get("temp_c"),
+        hum_pct=sensors.get("hum_pct"),
+        device_shelf=dev.get("shelf"),
+        use_device_shelf=use_device_shelf,
+    )
+
+    calibrated = bool(dev.get("calibrated")) or (sensors.get("rs_base") is not None)
+    level = int(alert.get("level") or 0)
+    reasons = alert.get("reasons") or []
+    sudden = any(r in ("GAS_JUMP", "GAS_JUMP_CRIT", "HUM_RISE", "HUM_RISE_CRIT", "DOOR_OPEN_SPIKE", "GAS_RISING_FAST") for r in reasons)
+
+    return {
+        "device_id": dev["id"],
+        "name": dev.get("name") or dev["id"],
+        "fw": dev.get("fw"),
+        "online": online,
+        "last_seen_seconds_ago": age_s,
+        "last_seen_at": dev.get("last_seen_at"),
+        "last_event": dev.get("last_event"),
+        "calibrated": calibrated,
+        "calibrating": bool(control.get("calibrating")),
+        "muted": bool(alert.get("muted") or (not control.get("buzzer_en", True))),
+        "sensors": {
+            "temp_c": sensors.get("temp_c"),
+            "hum_pct": sensors.get("hum_pct"),
+            "nh3_ppm": sensors.get("nh3_ppm"),
+            "ratio": sensors.get("ratio"),
+            "rs_base": sensors.get("rs_base"),
+            "gas_confidence": sensors.get("gas_confidence"),
+        },
+        "device_profile": {
+            "idx": profile.get("idx", 0),
+            "code": device_crop_code,
+            "name": profile.get("name") or device_crop_code,
+        },
+        "selected_crop": preset["code"],
+        "shelf_life": shelf_life,
+        "alert": {
+            "level": level,
+            "text": alert.get("text") or ("SAFE: OPTIMAL STATE" if level == 0 else "ALERT"),
+            "reasons": reasons,
+            "episode": alert.get("episode") or dev.get("last_alert_episode"),
+            "notify": bool(alert.get("notify")),
+            "sudden_change": sudden or level > 0,
+            "last_alert_at": dev.get("last_alert_at"),
+            "last_alert_text": dev.get("last_alert_text"),
+        },
+        "net": dev.get("net") or {},
+        "presets": hw.HARDWARE_PRESETS,
+    }
+
+
+@app.post("/api/v1/ingest")
+async def hardware_ingest(
+    request: Request,
+    x_device_key: Optional[str] = Header(default=None),
+    x_device_id: Optional[str] = Header(default=None),
+):
+    """ESP32 Cold-Chain telemetry ingest; returns queued app commands in response."""
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(422, "Invalid JSON payload")
+    if not isinstance(payload, dict):
+        raise HTTPException(422, "Payload must be a JSON object")
+
+    key = x_device_key or payload.get("key")
+    if not hw.verify_device_key(key):
+        raise HTTPException(401, "Invalid X-Device-Key")
+
+    dev_id = str(payload.get("id") or x_device_id or "").strip()
+    if not dev_id:
+        raise HTTPException(422, "Missing device id")
+
+    now_ts = time.time()
+    sensors = payload.get("sensors") or {}
+    profile = payload.get("profile") or {}
+    alert = payload.get("alert") or {}
+    control = payload.get("control") or {}
+    event = str(payload.get("event") or "tick")
+
+    existing = await db().get("hardware_devices", dev_id)
+    was_calibrated = bool(existing.get("calibrated")) if existing else False
+    is_calibrated = was_calibrated or event in ("calibrated", "gas_calibrated") or (sensors.get("rs_base") is not None)
+
+    alert_level = int(alert.get("level") or 0)
+    episode = alert.get("episode")
+    last_ep = existing.get("last_alert_episode") if existing else None
+    last_alert_at = existing.get("last_alert_at") if existing else None
+    last_alert_text = existing.get("last_alert_text") if existing else None
+
+    if alert.get("notify") or (alert_level > 0 and episode and episode != last_ep):
+        last_ep = episode or f"ep_{int(now_ts)}"
+        last_alert_at = now_iso()
+        last_alert_text = alert.get("text") or "Sudden environmental change detected"
+
+    # Keep app_selected_crop cleared if device itself switched profile manually
+    app_sel = existing.get("app_selected_crop") if existing else None
+    if event in ("profile_changed", "set_profile") or control.get("last_src") == "MANUAL":
+        app_sel = None
+
+    doc = {
+        "id": dev_id,
+        "name": payload.get("name") or dev_id,
+        "fw": payload.get("fw"),
+        "last_event": event,
+        "last_seen_ts": now_ts,
+        "last_seen_at": now_iso(),
+        "calibrated": is_calibrated,
+        "sensors": sensors,
+        "profile": profile,
+        "shelf": payload.get("shelf") or {},
+        "alert": alert,
+        "control": control,
+        "net": payload.get("net") or {},
+        "last_alert_episode": last_ep,
+        "last_alert_at": last_alert_at,
+        "last_alert_text": last_alert_text,
+        "app_selected_crop": app_sel,
+        "created_at": existing.get("created_at") if existing else now_iso(),
+    }
+    if existing:
+        await db().update("hardware_devices", dev_id, doc)
+    else:
+        await db().insert("hardware_devices", doc)
+
+    # Fetch pending queued commands (TTL 60s)
+    cmds_raw = await db().list("hardware_commands", {"device_id": dev_id, "status": "queued"}, 20)
+    cmds_out = []
+    for c in reversed(cmds_raw):  # oldest first
+        if now_ts - float(c.get("created_ts") or 0) > 60:
+            await db().update("hardware_commands", c["id"], {"status": "expired"})
+            continue
+        cmd_obj = {"cmd_id": c["id"], "cmd": c["cmd"]}
+        if c.get("idx") is not None:
+            cmd_obj["idx"] = c["idx"]
+        if c.get("value") is not None:
+            cmd_obj["value"] = c["value"]
+        cmds_out.append(cmd_obj)
+        await db().update("hardware_commands", c["id"], {"status": "sent", "sent_ts": now_ts})
+
+    return {"ok": True, "app_online": True, "commands": cmds_out}
+
+
+@app.post("/api/v1/devices/{device_id}/commands/{cmd_id}/ack")
+async def hardware_command_ack(
+    device_id: str,
+    cmd_id: str,
+    request: Request,
+    x_device_key: Optional[str] = Header(default=None),
+):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    key = x_device_key or (body.get("key") if isinstance(body, dict) else None)
+    if not hw.verify_device_key(key):
+        raise HTTPException(401, "Invalid X-Device-Key")
+    cmd_doc = await db().get("hardware_commands", cmd_id)
+    if not cmd_doc or cmd_doc.get("device_id") != device_id:
+        return {"ok": True, "status": "unknown_cmd"}
+    ok = bool(body.get("ok", True)) if isinstance(body, dict) else True
+    err = body.get("error") if isinstance(body, dict) else None
+    await db().update("hardware_commands", cmd_id, {
+        "status": "acked" if ok else "failed",
+        "error": err,
+        "acked_at": now_iso(),
+    })
+    return {"ok": True}
+
+
+@api.get("/hardware/devices")
+async def list_hardware_devices():
+    devs = await db().list("hardware_devices", {}, 50)
+    return {
+        "devices": [_build_device_report(d) for d in devs],
+        "presets": hw.HARDWARE_PRESETS,
+    }
+
+
+@api.get("/hardware/devices/{device_id}/report")
+async def get_hardware_report(device_id: str, crop: Optional[str] = Query(default=None)):
+    dev = await db().get("hardware_devices", device_id)
+    if not dev:
+        raise HTTPException(404, "Hardware device not found")
+    pending = await db().list("hardware_commands", {"device_id": device_id, "status": "queued"}, 10)
+    report = _build_device_report(dev, crop_override=crop)
+    report["pending_commands"] = len(pending)
+    return report
+
+
+@api.post("/hardware/devices/{device_id}/command")
+async def send_hardware_command(device_id: str, body: DeviceCommandIn):
+    cmd_name = body.cmd.strip().lower()
+    allowed = {"set_profile", "calibrate", "mute", "screen", "new_batch", "reset_peaks"}
+    if cmd_name not in allowed:
+        raise HTTPException(422, f"Unsupported command '{cmd_name}'. Allowed: {sorted(allowed)}")
+
+    dev = await db().get("hardware_devices", device_id)
+    if not dev:
+        raise HTTPException(404, "Hardware device not found")
+
+    idx = body.idx
+    if cmd_name == "set_profile":
+        preset = hw.resolve_preset(body.crop if body.crop is not None else (idx if idx is not None else 0))
+        idx = preset["idx"]
+        await db().update("hardware_devices", device_id, {"app_selected_crop": preset["code"]})
+
+    cmd_doc = {
+        "id": new_id("cmd"),
+        "device_id": device_id,
+        "cmd": cmd_name,
+        "idx": idx,
+        "value": body.value,
+        "status": "queued",
+        "created_ts": time.time(),
+        "created_at": now_iso(),
+    }
+    await db().insert("hardware_commands", cmd_doc)
+    updated_dev = await db().get("hardware_devices", device_id)
+    return {
+        "queued": True,
+        "command": cmd_doc,
+        "report": _build_device_report(updated_dev),
+    }
 
 
 app.include_router(public)

@@ -470,6 +470,23 @@ class AgriSphereApi {
   getAlerts(farmerId) {
     return this.request(`/alerts/farmer/${farmerId}`);
   }
+
+  // Hardware ESP32 Cold-Chain Sensor
+  getHardwareDevices() {
+    return this.request('/hardware/devices');
+  }
+
+  getHardwareReport(deviceId, crop = null) {
+    const q = crop ? `?crop=${encodeURIComponent(crop)}` : '';
+    return this.request(`/hardware/devices/${encodeURIComponent(deviceId)}/report${q}`);
+  }
+
+  sendHardwareCommand(deviceId, payload) {
+    return this.request(`/hardware/devices/${encodeURIComponent(deviceId)}/command`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
 }
 
 export const api = new AgriSphereApi();

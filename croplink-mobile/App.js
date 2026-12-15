@@ -23,6 +23,7 @@ import MarketPricesScreen from './src/screens/MarketPricesScreen';
 import AssistantScreen from './src/screens/AssistantScreen';
 import PoolingScreen from './src/screens/PoolingScreen';
 import OrdersScreen from './src/screens/OrdersScreen';
+import HardwareScreen from './src/screens/HardwareScreen';
 
 function MainApp() {
   const {
@@ -74,6 +75,8 @@ function MainApp() {
         return <PoolingScreen />;
       case 'orders':
         return <OrdersScreen />;
+      case 'hardware':
+        return <HardwareScreen />;
       default:
         return <DashboardScreen onNavigate={(screen) => setCurrentTab(screen)} />;
     }
@@ -85,6 +88,7 @@ function MainApp() {
     { id: 'grading', label: lang === 'bn' ? 'গ্রেডিং' : 'Grade', icon: 'camera-outline', activeIcon: 'camera' },
     { id: 'market', label: lang === 'bn' ? 'বাজার দর' : 'Market', icon: 'trending-up-outline', activeIcon: 'trending-up' },
     { id: 'assistant', label: lang === 'bn' ? 'সহকারী' : 'AI Help', icon: 'chatbubbles-outline', activeIcon: 'chatbubbles' },
+    { id: 'hardware', label: lang === 'bn' ? 'ডিভাইস' : 'Device', icon: 'hardware-chip-outline', activeIcon: 'hardware-chip' },
     { id: 'orders', label: lang === 'bn' ? 'অর্ডার' : 'Orders', icon: 'receipt-outline', activeIcon: 'receipt' },
   ];
 
@@ -102,6 +106,8 @@ function MainApp() {
         return lang === 'bn' ? 'সাপ্লাই পুলিং' : 'Supply Pooling';
       case 'orders':
         return lang === 'bn' ? 'অর্ডার ও রিপোর্ট' : 'Orders & Evidence';
+      case 'hardware':
+        return lang === 'bn' ? 'স্মার্ট স্টোরেজ ডিভাইস' : 'Cold-Chain Device';
       default:
         return 'CropLink';
     }

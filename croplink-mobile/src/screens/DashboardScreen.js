@@ -215,6 +215,14 @@ export default function DashboardScreen({ onNavigate }) {
       colors: ['#D97706', '#F59E0B'],
       badge: lang === 'bn' ? 'ট্র্যাকিং' : 'Orders',
     },
+    {
+      id: 'hardware',
+      title: lang === 'bn' ? 'স্টোরেজ ডিভাইস' : 'Storage Sensor',
+      subtitle: lang === 'bn' ? 'তাপমাত্রা, ক্যালিব্রেশন ও সতর্কতা' : 'Live sensor & freshness',
+      icon: 'hardware-chip-outline',
+      colors: ['#0EA5E9', '#10B981'],
+      badge: lang === 'bn' ? 'ESP32' : 'IoT Live',
+    },
   ];
 
   return (
