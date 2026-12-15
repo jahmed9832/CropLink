@@ -52,7 +52,7 @@ function VisualQrMatrix({ seedText = 'croplink-batch' }) {
 
 export default function GradingScreen() {
   const { t, lang, user } = useAuth();
-  const [selectedCrop, setSelectedCrop] = useState('tomato');
+  const [selectedCrop, setSelectedCrop] = useState('auto');
   const [quantityKg, setQuantityKg] = useState('400');
   const [imageUri, setImageUri] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -64,9 +64,7 @@ export default function GradingScreen() {
   const CROPS_LIST = [
     { id: 'tomato', labelBn: 'টমেটো', labelEn: 'Tomato', icon: 'nutrition-outline' },
     { id: 'potato', labelBn: 'আলু', labelEn: 'Potato', icon: 'cube-outline' },
-    { id: 'onion', labelBn: 'পেঁয়াজ', labelEn: 'Onion', icon: 'leaf-outline' },
-    { id: 'chili', labelBn: 'কাঁচামরিচ', labelEn: 'Chili', icon: 'flame-outline' },
-    { id: 'brinjal', labelBn: 'বেগুন', labelEn: 'Eggplant', icon: 'color-filter-outline' },
+    { id: 'brinjal', labelBn: 'বেগুন', labelEn: 'Brinjal', icon: 'color-filter-outline' },
   ];
 
   const pickImage = async (useCamera = false) => {
@@ -135,11 +133,18 @@ export default function GradingScreen() {
           if (bp) {
             const batchObj = bp.batch || bp;
             const gradingObj = bp.grading || bp;
+            const grade = batchObj.grade || gradingObj.grade;
+            if (!grade) throw new Error('No grade returned'); // never invent a grade; falls back to standalone grading
             setGradeResult({
-              grade: batchObj.grade || gradingObj.grade || 'A',
-              confidence: batchObj.grade_confidence ?? gradingObj.confidence ?? 0.88,
+              grade: grade,
+              confidence: batchObj.grade_confidence ?? gradingObj.confidence ?? null,
+              model_data_source: gradingObj.model_data_source,
               needs_manual_review: gradingObj.needs_manual_review ?? false,
-              crop: selectedCrop,
+              image_issues: gradingObj.image_issues || [],
+              explanation: gradingObj.explanation || null,
+              crop_label: gradingObj.crop_label || null,
+              passport_supported: gradingObj.passport_supported,
+              crop: gradingObj.crop || batchObj.crop || selectedCrop,
             });
             const batchId = batchObj.id || bp.batch_id;
             const pass = batchId ? await api.getBatchPassport(batchId).catch(() => batchObj) : batchObj;
@@ -158,7 +163,15 @@ export default function GradingScreen() {
         res = await api.gradePhotoOnly(asset.uri, selectedCrop);
       }
       if (res) {
-        setGradeResult({ ...res, crop: selectedCrop });
+        if (!res || !res.grade) {
+          // photo is not the selected crop (or not a vegetable we know): show only the message, no grade
+          const msg = (res && res.image_issues && res.image_issues[0])
+            || (lang === 'bn' ? 'এই ছবি থেকে গ্রেড দেওয়া যায়নি।' : 'Could not grade this photo.');
+          setGradeResult(null);
+          Alert.alert(lang === 'bn' ? 'গ্রেড দেওয়া যায়নি' : 'Cannot grade', msg);
+        } else {
+          setGradeResult({ ...res, crop: res.crop || selectedCrop });
+        }
       }
     } catch (err) {
       const errMsg = err.message || (lang === 'bn' ? 'ছবি বিশ্লেষণ করা সম্ভব হয়নি।' : 'Failed to analyze photo.');
@@ -170,7 +183,7 @@ export default function GradingScreen() {
   };
 
   const handleCreatePassport = async () => {
-    if (!gradeResult) return;
+    if (!gradeResult || !gradeResult.grade) return;
     if (user?.role === 'buyer') {
       Alert.alert(
         lang === 'bn' ? 'কৃষক একাউন্ট প্রয়োজন' : 'Farmer Account Required',
@@ -190,8 +203,8 @@ export default function GradingScreen() {
         crop: gradeResult.crop || selectedCrop,
         quantity_kg: parseFloat(quantityKg) || 400,
         location: locPayload,
-        grade: gradeResult.grade || 'B',
-        grade_confidence: gradeResult.confidence ?? 0.85,
+        grade: gradeResult.grade,
+        grade_confidence: gradeResult.confidence ?? undefined,
       });
       const pass = await api.getBatchPassport(created.id).catch(() => created);
       setPassport(pass || created);
@@ -215,29 +228,13 @@ export default function GradingScreen() {
         <Text style={styles.subtitle}>{t.gradingSubtitle}</Text>
       </View>
 
-      {/* Crop Selector Chips */}
+      {/* Crop is detected automatically (tomato / potato / brinjal) */}
       <View style={styles.cropSelectorBox}>
         <Text style={styles.selectorLabel}>
-          {lang === 'bn' ? 'ফসলের ধরন নির্বাচন করুন:' : 'Select Produce Type:'}
+          {lang === 'bn'
+            ? 'ফসল স্বয়ংক্রিয়ভাবে শনাক্ত হবে (শুধু আলু, টমেটো ও বেগুন)'
+            : 'The crop is detected automatically (potato, tomato and brinjal only)'}
         </Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
-          {CROPS_LIST.map((c) => {
-            const active = selectedCrop === c.id;
-            return (
-              <TouchableOpacity
-                key={c.id}
-                style={[styles.cropChip, active && styles.cropChipActive]}
-                onPress={() => setSelectedCrop(c.id)}
-                activeOpacity={0.7}
-              >
-                <Ionicons name={c.icon} size={15} color={active ? '#06121E' : COLORS.textSecondary} />
-                <Text style={[styles.cropChipText, active && styles.cropChipTextActive]}>
-                  {lang === 'bn' ? c.labelBn : c.labelEn}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
       </View>
 
       {/* Batch Quantity Input */}
@@ -316,11 +313,11 @@ export default function GradingScreen() {
               <View>
                 <Text style={styles.gradeSubtitle}>{t.gradeResult}</Text>
                 <Text style={styles.gradeLetter}>
-                  GRADE {gradeResult.grade || 'A'}
+                  GRADE {gradeResult.grade || '?'}
                 </Text>
               </View>
               <Badge
-                label={`Grade ${gradeResult.grade || 'A'}`}
+                label={`Grade ${gradeResult.grade || '?'}`}
                 variant={getGradeVariant(gradeResult.grade)}
                 style={styles.gradeBadge}
                 textStyle={{ fontSize: 16 }}
@@ -340,7 +337,7 @@ export default function GradingScreen() {
               <View style={styles.metricItem}>
                 <Text style={styles.metricLabel}>{lang === 'bn' ? 'ফসলের ধরন' : 'Crop'}</Text>
                 <Text style={styles.metricVal}>
-                  {(gradeResult.crop || 'Tomato').toUpperCase()}
+                  {(gradeResult.crop_label || gradeResult.crop || 'Tomato').toUpperCase()}
                 </Text>
               </View>
               <View style={styles.metricDivider} />
@@ -349,12 +346,30 @@ export default function GradingScreen() {
                 <Text style={[styles.metricVal, { color: COLORS.neonGreen }]}>
                   {gradeResult.needs_manual_review
                     ? (lang === 'bn' ? 'রিভিউ আবশ্যক' : 'Review needed')
-                    : (lang === 'bn' ? 'যাচাইকৃত' : 'Verified')}
+                    : (lang === 'bn' ? 'এআই গ্রেড (বেটা)' : 'AI grade (beta)')}
                 </Text>
               </View>
             </View>
 
-            {!passport && (
+            {!!gradeResult.explanation && (
+              <Text style={{ color: COLORS.textPrimary || '#E5E7EB', fontSize: 13, marginTop: 10 }}>
+                {gradeResult.explanation}
+              </Text>
+            )}
+
+            {(gradeResult.image_issues || []).length > 0 && (
+              <Text style={{ color: '#F59E0B', fontSize: 13, marginTop: 10 }}>
+                {gradeResult.image_issues.join('\n')}
+              </Text>
+            )}
+
+            <Text style={{ color: COLORS.textSecondary || '#9CA3AF', fontSize: 12, marginTop: 10 }}>
+              {lang === 'bn'
+                ? 'এআই গ্রেডিং বেটা পর্যায়ে আছে। বিক্রির আগে নিজে গ্রেড যাচাই করুন।'
+                : 'AI grading is in beta. Please confirm the grade yourself before selling.'}
+            </Text>
+
+            {!passport && gradeResult.passport_supported !== false && (
               <GradientButton
                 title={t.viewPassport}
                 onPress={handleCreatePassport}

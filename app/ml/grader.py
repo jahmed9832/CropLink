@@ -19,7 +19,10 @@ ImageFile.LOAD_TRUNCATED_IMAGES = False
 Image.MAX_IMAGE_PIXELS = 10_000_000  # Safe cap (10 MP) to prevent decompression bombs
 
 from ..config import settings
-from ..i18n import t
+from ..i18n import t, current_lang
+from .crop_grader import CropGrader
+from . import vision_llm
+from ..engine.constants import CROPS as _PASSPORT_CROPS
 
 GRADES = ["A", "B", "C"]
 LOW_CONFIDENCE = 0.60
@@ -225,6 +228,14 @@ def train(n_per_class=1000, seed=11):
     return metrics
 
 
+_NAMES = {"tomato": ("টমেটো", "Tomato"), "potato": ("আলু", "Potato"), "brinjal": ("বেগুন", "Brinjal")}
+
+
+def _nm(c):
+    n = _NAMES.get(c)
+    return (n[0] if current_lang() == "bn" else n[1]) if n else str(c)
+
+
 class Grader:
     def __init__(self):
         model_path = os.path.join(settings.MODELS_DIR, "grader.joblib")
@@ -238,9 +249,80 @@ class Grader:
         saved_sklearn = self.metrics.get("versions", {}).get("scikit-learn")
         if saved_sklearn and saved_sklearn != sklearn.__version__:
             raise RuntimeError(f"Grader scikit-learn version mismatch: model was trained on {saved_sklearn}, current is {sklearn.__version__}")
+        # Crop-specific photo grader (tomato/potato/brinjal) trained on real photos; generic model stays as fallback.
+        self.crop_grader, self.crop_grader_error = None, None
+        try:
+            self.crop_grader = CropGrader(settings.MODELS_DIR)
+        except Exception as e:  # missing file or sklearn mismatch -> fall back to generic model, never crash
+            self.crop_grader_error = str(e)
+
+    def _from_vision(self, v, crop, img, issues):
+        auto = crop in (None, "", "auto")
+        lang_bn = current_lang() == "bn"
+        status, det = "ok", v["crop"]
+        if not v["is_produce"] or v["confidence"] < 0.5:
+            status, det = "unknown_object", None
+            issues.append(t("grade.unknown_any") if auto else t("grade.wrong_crop", sel=_nm(crop)))
+        elif not auto and v["crop"] != crop:
+            status = "crop_mismatch"
+            issues.append(t("grade.crop_mismatch", sel=_nm(crop), det=_nm(v["crop"])))
+        ok = status == "ok"
+        g, c = (v["grade"], round(v["confidence"], 3)) if ok else (None, None)
+        probs = None
+        if ok:
+            rest = round((1 - c) / 2, 3)
+            probs = {k: (c if k == g else rest) for k in "ABC"}
+        return {
+            "crop": (v["crop"] if ok else (None if auto else crop)),
+            "crop_label": ((v["crop_bn"] if lang_bn and v["crop_bn"] else v["crop"].title()) if ok else None),
+            "passport_supported": bool(ok and v["crop"] in _PASSPORT_CROPS),   # batches/QR/prices exist only for the app's own crops
+            "selected_crop": None if auto else crop,
+            "crop_status": status,
+            "detected_crop": det,
+            "grade": g,
+            "confidence": c,
+            "probabilities": probs,
+            "size": v["size"],
+            "defects": v["defects"],
+            "explanation": (v["reason_bn"] if lang_bn else v["reason_en"]) if ok else None,
+            "visible_defect_pct": compute_defect_pct(img),
+            "needs_manual_review": (not ok) or v["confidence"] < 0.6 or bool(issues),
+            "image_issues": issues,
+            "model_note": t("grade.note_crop") if ok else None,
+            "model_data_source": f"vision_llm:{vision_llm.provider()}",
+        }
 
     def grade_bytes(self, data: bytes, crop: Optional[str] = "tomato"):
         img, issues = safe_open_image(data, return_issues=True)
+        v = vision_llm.assess(img) if vision_llm.enabled() else None      # large vision model first; None -> local model
+        if v is not None:
+            return self._from_vision(v, crop, img, issues)
+        cg = self.crop_grader
+        auto = crop in (None, "", "auto")
+        if auto and cg is None:
+            crop = "tomato"          # crop model unavailable: generic fallback
+            auto = False
+        if cg is not None and (auto or cg.supports(crop)):
+            r = cg.grade_auto(img) if auto else cg.grade(img, crop)
+            ok = r["status"] == "ok"
+            if r["status"] == "crop_mismatch":
+                issues.append(t("grade.crop_mismatch", sel=_nm(crop), det=_nm(r["detected_crop"])))
+            elif r["status"] == "unknown_object":
+                issues.append(t("grade.unknown_any") if auto else t("grade.wrong_crop", sel=_nm(crop)))
+            return {
+                "crop": r["crop"],
+                "selected_crop": None if auto else crop,
+                "crop_status": r["status"],
+                "detected_crop": r["detected_crop"],
+                "grade": r["grade"],                       # None unless the photo really shows the selected crop
+                "confidence": r["confidence"],
+                "probabilities": r["probabilities"],
+                "visible_defect_pct": compute_defect_pct(img),
+                "needs_manual_review": (not ok) or r["confidence"] < 0.5 or bool(issues),
+                "image_issues": issues,
+                "model_note": t("grade.note_crop") if ok else None,
+                "model_data_source": cg.metrics.get("data_source", "web_photos_small"),
+            }
         f = np.array([image_features(img)])
         proba = self.clf.predict_proba(f)[0]
         idx = int(np.argmax(proba))
