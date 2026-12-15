@@ -44,6 +44,7 @@ export default function Navbar() {
               {l.label}
             </a>
           ))}
+          <Link to={ROUTES.docs}>Docs</Link>
         </nav>
         <div className="nav__actions">
           {getSession() ? (
@@ -72,6 +73,9 @@ export default function Navbar() {
             {l.label}
           </a>
         ))}
+        <Link to={ROUTES.docs} onClick={close} style={{ '--i': 4 }} tabIndex={open ? 0 : -1}>
+          Docs
+        </Link>
         {getSession() ? (
           <Link to={ROUTES.dashboard} className="btn btn--lime" onClick={close} style={{ '--i': 3 }} tabIndex={open ? 0 : -1}>
             Dashboard

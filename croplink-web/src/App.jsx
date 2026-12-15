@@ -4,6 +4,7 @@ import LandingPage from './pages/LandingPage.jsx';
 
 const AuthPage = lazy(() => import('./pages/AuthPage.jsx'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage.jsx'));
+const DocsPage = lazy(() => import('./pages/DocsPage.jsx'));
 
 export default function App() {
   const path = usePath();
@@ -18,6 +19,13 @@ export default function App() {
     return (
       <Suspense fallback={null}>
         <DashboardPage />
+      </Suspense>
+    );
+  }
+  if (path === '/docs') {
+    return (
+      <Suspense fallback={null}>
+        <DocsPage />
       </Suspense>
     );
   }

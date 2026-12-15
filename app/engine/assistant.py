@@ -8,6 +8,7 @@ import urllib.request
 
 from ..config import settings
 from ..i18n import crop_name, t
+from .rag import detect_prompt_injection  # noqa: F401
 
 logger = logging.getLogger(__name__)
 

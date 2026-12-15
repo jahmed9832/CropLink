@@ -7,7 +7,9 @@
 ## Live Deployments
 
 - **Web Platform (Landing + Interactive Hardware Simulator + Live Dashboard):** https://crop-link-sigma.vercel.app/
-- **Cloud Backend API & Docs:** https://agrisphere-backend-vb4o.onrender.com/docs
+- **Live Technical Whitepaper & Evaluation Module (`/docs`):** https://crop-link-sigma.vercel.app/docs
+- **Cloud Backend API & Swagger Docs:** https://agrisphere-backend-vb4o.onrender.com/docs
+- **MCP Server (JSON-RPC 2.0):** `POST https://agrisphere-backend-vb4o.onrender.com/mcp` ([Catalog](https://agrisphere-backend-vb4o.onrender.com/mcp))
 - **Health Endpoint:** https://agrisphere-backend-vb4o.onrender.com/health
 - **Android APK (Always Latest Direct Install):** [Download Latest CropLink APK](https://github.com/jahmed9832/CropLink/releases/latest/download/CropLink-latest.apk) ([All Releases](https://github.com/jahmed9832/CropLink/releases/latest))
 
@@ -108,7 +110,8 @@ flowchart TB
 
 | Area | Endpoints |
 |---|---|
-| System & Health | `GET/HEAD /`, `GET/HEAD /health`, `GET /meta`, `GET /weather` |
+| System & Health | `GET/HEAD /`, `GET/HEAD /health`, `GET /meta`, `GET /weather`, `GET /evals/summary` |
+| MCP Server | `GET /mcp` (tool/resource catalog), `POST /mcp` (JSON-RPC 2.0: `initialize`, `tools/list`, `tools/call`, `resources/list`, `resources/read`) |
 | Auth & SMS OTP | `POST /auth/register`, `POST /auth/login`, `GET/PUT /auth/me`, `POST /auth/forgot-password`, `POST /auth/reset-password`, `POST /auth/change-password` |
 | Forecast & Decision | `GET /forecast`, `GET /prices/today`, `GET /prices/history`, `POST /decision/net-profit`, `POST /loss/assess` |
 | Grading & Passports | `POST /grade`, `POST /grade-json`, `POST /batches`, `POST /batches/from-photo`, `GET /batches/{id}/passport` |

@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from . import auth, hardware as hw, i18n, seed, sms, weather
+from . import auth, evals as evalmod, hardware as hw, i18n, mcp_server, seed, sms, weather
 from .config import settings
 from .db import make_db, new_id, now_iso
 from .i18n import t
@@ -27,7 +27,7 @@ from .engine import dispute as disp
 from .engine import loss as lossmod
 from .engine import alerts as alertmod
 from .engine import demand as demandmod
-from .engine import matching, negotiation, netprofit, pooling, reliability
+from .engine import matching, negotiation, netprofit, pooling, rag, reliability
 from .engine.constants import CROPS, GRADE_FACTOR, GRADE_RANK, MARKETS, NATIONAL_MARKET, REAL_DATA_CROPS, coords, haversine_km, dhaka_today
 from .ml import vision_llm
 from .ml.forecaster import MIN_HISTORY, Forecaster
@@ -1503,8 +1503,16 @@ async def demand_radar(crop: Optional[str] = None):
 
 @api.post("/assistant/chat")
 async def chat(m: ChatIn):
-    """Text assistant. Supports Google Gemini API if configured, with intelligent conversational fallback."""
+    """Text assistant. Supports Guardrails, Hybrid RAG, Google Gemini API, and deterministic engines."""
     user_text = (m.text or m.message or "").strip()
+    if asst.detect_prompt_injection(user_text):
+        msg = (
+            "দুঃখিত, সিস্টেম প্রম্পট বা নিরাপত্তা সংক্রান্ত এই অনুরোধটি গ্রহণযোগ্য নয়। আমি শুধু ফসলের দাম, গ্রেডিং, স্টোরেজ বা কৃষি পরামর্শ দিতে পারি।"
+            if i18n.current_lang() == "bn"
+            else "Sorry, I cannot process prompt-injection or system-instruction requests. Ask me about crop prices, grading, cold storage, or farming advice."
+        )
+        return {"reply": msg, "source": "guardrail_refusal", "guardrail_triggered": True, "parsed": {"intent": "refused"}, "data": None}
+
     p = asst.parse(user_text)
     qty = p["quantity_kg"] or m.quantity_kg
     crop = p["crop"]
@@ -1557,9 +1565,14 @@ async def chat(m: ChatIn):
         dec = netprofit.decide(crop, qty, m.grade, fc["current_price"], fc)
         return {"reply": asst.fmt_decision(crop, dec, qty), "source": "rule_based", "parsed": p, "data": dec}
 
-    # 2. Greeting / general intents: use Gemini if key configured, passing grounded context
+    # 2. Hybrid RAG retrieval + Gemini (if key configured) or grounded RAG fallback
+    rag_hits = rag.retrieve(user_text, top_k=2, crop=crop) if user_text else []
+    citations = [{"id": h["id"], "title": h["title"], "score": h["score"]} for h in rag_hits]
+
     if user_text and settings.GEMINI_API_KEY:
         context = {"market": m.market, "crop": crop, "quantity_kg": qty, "grade": m.grade}
+        if rag_hits:
+            context["retrieved_knowledge"] = [h["snippet"] for h in rag_hits]
         if crop:
             try:
                 fc_ctx = STATE["forecaster"].forecast(crop, m.market, await get_series(crop, m.market))
@@ -1574,7 +1587,11 @@ async def chat(m: ChatIn):
             lang=i18n.current_lang()
         )
         if gemini_reply:
-            return {"reply": gemini_reply, "source": "gemini", "parsed": p, "data": None}
+            return {"reply": gemini_reply, "source": "gemini", "citations": citations, "parsed": p, "data": None}
+
+    if rag_hits and rag_hits[0]["score"] >= 0.25 and p["intent"] != "greeting":
+        top = rag_hits[0]
+        return {"reply": f"{top['title']}: {top['snippet']}", "source": "hybrid_rag", "citations": citations, "parsed": p, "data": {"rag": rag_hits}}
 
     # 3. Conversational fallback (Greetings & General queries without LLM)
     if p["intent"] == "greeting":
@@ -2283,6 +2300,45 @@ async def send_hardware_command(device_id: str, body: DeviceCommandIn):
         "command": cmd_doc,
         "report": report,
     }
+
+
+@app.get("/mcp")
+async def mcp_info():
+    """MCP server metadata, transport info, and exposed tools catalog."""
+    return {
+        "server": "croplink-mcp",
+        "version": "2.0.0",
+        "protocol": "2024-11-05",
+        "transport": "JSON-RPC 2.0 over HTTP (POST /mcp)",
+        "tools": mcp_server.MCP_TOOLS,
+        "resources": mcp_server.MCP_RESOURCES,
+    }
+
+
+@app.post("/mcp")
+async def mcp_rpc(request: Request):
+    """Execute Model Context Protocol (MCP) JSON-RPC 2.0 requests."""
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}, status_code=400)
+    return await mcp_server.handle_mcp_request(
+        payload,
+        forecaster=STATE["forecaster"],
+        get_series_fn=get_series,
+        db_fn=db,
+        build_device_report_fn=_build_device_report,
+    )
+
+
+@app.get("/evals/summary")
+async def evals_summary():
+    """Structured ML, Hybrid RAG, and AI Guardrail evaluation metrics."""
+    return evalmod.get_eval_summary(
+        forecaster_metrics=STATE.get("forecaster_metrics"),
+        grader_metrics=STATE.get("grader_metrics"),
+        crop_grader_metrics=STATE.get("crop_grader_metrics"),
+    )
 
 
 app.include_router(public)
