@@ -27,11 +27,11 @@ from .engine import dispute as disp
 from .engine import loss as lossmod
 from .engine import alerts as alertmod
 from .engine import demand as demandmod
-from .ml import vision_llm
-from .engine import dealprice, matching, negotiation, netprofit, pooling, reliability
-from .engine.constants import CROPS, GRADE_FACTOR, GRADE_RANK, MARKETS, coords, haversine_km, dhaka_today
+from .engine import matching, negotiation, netprofit, pooling, reliability
+from .engine.constants import CROPS, GRADE_FACTOR, GRADE_RANK, MARKETS, NATIONAL_MARKET, REAL_DATA_CROPS, coords, haversine_km, dhaka_today
 from .ml.forecaster import MIN_HISTORY, Forecaster
 from .ml.grader import Grader, ImageDecodeError
+from .ml.preprocess import GEOGRAPHIC_SCOPE
 from .ml.train_all import ensure_models
 
 
@@ -339,7 +339,7 @@ class DecisionIn(BaseModel):
     crop: str
     quantity_kg: float = Field(gt=0)
     grade: Literal["A", "B", "C"] = "B"
-    market: str = "Dhaka"
+    market: str = NATIONAL_MARKET
     farmer_location: Optional[Location] = None
     current_price: Optional[float] = Field(default=None, gt=0, description="If omitted, the latest price from DB/bundled data is used")
     costs: Optional[Dict[str, float]] = Field(default=None, description="transport_per_kg_km, handling_per_kg, storage_per_kg_day, commission_pct, local_market_km")
@@ -411,7 +411,7 @@ class NegotiateIn(BaseModel):
     crop: str
     quantity_kg: float = Field(gt=0)
     grade: Literal["A", "B", "C"] = "B"
-    market: str = "Dhaka"
+    market: str = NATIONAL_MARKET
     offers: Optional[List[OfferIn]] = Field(default=None, description="[{price_per_kg, distance_km, buyer_name?}]")
     lot_id: Optional[str] = None
     costs: Optional[Dict[str, float]] = None
@@ -438,14 +438,14 @@ class NegotiateIn(BaseModel):
 class WatchIn(BaseModel):
     farmer_id: str
     crop: str
-    market: str = "Dhaka"
+    market: str = NATIONAL_MARKET
     threshold_pct: float = Field(default=7, ge=1, le=50)
 
 
 class ChatIn(BaseModel):
     text: Optional[str] = Field(default=None, max_length=1000)
     message: Optional[str] = Field(default=None, max_length=1000)
-    market: str = "Dhaka"
+    market: str = NATIONAL_MARKET
     farmer_id: Optional[str] = None
     quantity_kg: Optional[float] = Field(default=None, gt=0)
     grade: Literal["A", "B", "C"] = "B"
@@ -468,6 +468,10 @@ async def no_real_price_data_handler(request, exc):
 
 
 async def get_series_meta(crop, market):
+    fc_model = STATE.get("forecaster")
+    if fc_model is None:
+        raise HTTPException(503, "Forecasting model not available")
+
     doc = await db().get("prices", f"{crop}|{market}")
     series = doc["series"] if doc else []
     if len(series) >= MIN_HISTORY:
@@ -480,16 +484,46 @@ async def get_series_meta(crop, market):
         meta = {
             "data_source": "dam_prices",
             "is_synthetic": False,
+            "geographic_scope": GEOGRAPHIC_SCOPE if market == NATIONAL_MARKET else f"market_reported:{market}",
+            "market": market,
             "as_of": as_of_str,
             "data_age_days": data_age
         }
         return series, meta
 
-    # Bundled synthetic series
-    if not getattr(settings, "ALLOW_SYNTHETIC_DATA", False):
-        raise NoRealPriceDataException("Real price data is required; synthetic data is disallowed")
+    # Real bundled AgriPriceBD series (strictly matched to crop and National market; never mapped to city markets)
+    real_series = fc_model.real_series(crop, market) if hasattr(fc_model, "real_series") else None
+    if real_series and len(real_series) >= MIN_HISTORY:
+        as_of_str = str(real_series[-1][0])[:10]
+        try:
+            as_of_date = date.fromisoformat(as_of_str)
+            data_age = max(0, (date.today() - as_of_date).days)
+        except Exception:
+            data_age = 0
+        meta = {
+            "data_source": fc_model.metrics.get("data_source", "AgriPriceBD"),
+            "is_synthetic": False,
+            "geographic_scope": GEOGRAPHIC_SCOPE,
+            "market": market,
+            "price_type": "wholesale_midpoint",
+            "as_of": as_of_str,
+            "data_age_days": data_age,
+        }
+        return real_series, meta
 
-    series = STATE["forecaster"].bundled_series(crop, market) or []
+    # Explicit synthetic fallback ONLY when ALLOW_SYNTHETIC_DATA=true
+    if not getattr(settings, "ALLOW_SYNTHETIC_DATA", False):
+        if crop in REAL_DATA_CROPS and market != NATIONAL_MARKET:
+            raise NoRealPriceDataException(
+                f"Real AgriPriceBD data for '{crop}' is available at market='{NATIONAL_MARKET}' (Bangladesh aggregate), "
+                f"not city-level market '{market}'."
+            )
+        raise NoRealPriceDataException(
+            f"No real historical price data available for '{crop}' in '{market}' "
+            f"(minimum {MIN_HISTORY} daily observations required)."
+        )
+
+    series = fc_model.bundled_series(crop, market) or []
     if not series:
         raise NoRealPriceDataException("No price data available")
 
@@ -503,6 +537,8 @@ async def get_series_meta(crop, market):
     meta = {
         "data_source": "synthetic",
         "is_synthetic": True,
+        "geographic_scope": "synthetic",
+        "market": market,
         "as_of": as_of_str,
         "data_age_days": data_age
     }
@@ -559,15 +595,6 @@ async def health():
         "db_ping": ok,
         "forecaster": fc_metrics,
         "grader": gr_metrics,
-        "version": APP_VERSION,
-        "vision_grader": vision_llm.status(),
-        "crop_grader": {
-            "mode": "auto-detect: tomato / potato / brinjal; no grade for anything else",
-            "loaded": bool(gr and getattr(gr, "crop_grader", None)),
-            "error": getattr(gr, "crop_grader_error", None) if gr else None,
-            "crops": ["tomato", "potato", "brinjal"],
-            "data_source": (gr.crop_grader.metrics.get("data_source") if gr and getattr(gr, "crop_grader", None) else None),
-        },
         "warnings": {
             "forecaster": fc_metrics.get("warning"),
             "grader": gr_metrics.get("warning")
@@ -576,13 +603,10 @@ async def health():
 
 
 
-APP_VERSION = "2026-12-13-vision-v7"   # shown on / and /health to confirm which build is live
-
-
 @app.api_route("/", methods=["GET", "HEAD"])
 async def root():
     return {"name": "AgriSphere FairMarket API", "status": "running", "docs": "/docs", "health": "/health",
-            "languages": list(i18n.SUPPORTED), "version": APP_VERSION}
+            "languages": list(i18n.SUPPORTED)}
 
 
 @app.get("/meta")
@@ -847,7 +871,7 @@ async def ingest_prices(p: PriceIngest, u: Optional[dict] = Depends(user_dep)):
 
 
 @api.get("/forecast")
-async def forecast(crop: str, market: str = "Dhaka"):
+async def forecast(crop: str, market: str = NATIONAL_MARKET):
     check_crop_market(crop, market)
     series, meta = await get_series_meta(crop, market)
     fc = STATE["forecaster"].forecast(crop, market, series)
@@ -859,7 +883,7 @@ async def forecast(crop: str, market: str = "Dhaka"):
 # ---------------------------------------------------------------- grading + batches
 class GradeJsonIn(BaseModel):
     photo_base64: str = Field(..., max_length=28 * 1024 * 1024)
-    crop: Optional[str] = "auto"      # "auto" = detect tomato / potato / brinjal from the photo
+    crop: Optional[str] = "tomato"
 
 
 @api.post("/grade-json")
@@ -875,7 +899,7 @@ async def grade_photo_json(b: GradeJsonIn):
 
 
 @api.post("/grade")
-async def grade_photo(file: UploadFile = File(...), crop: Optional[str] = Form("auto")):
+async def grade_photo(file: UploadFile = File(...), crop: Optional[str] = Form("tomato")):
     if "grader" not in STATE or STATE["grader"] is None:
         raise HTTPException(503, "Grader model not available")
     chunks = []
@@ -958,10 +982,6 @@ async def list_demands(crop: Optional[str] = None, buyer_id: Optional[str] = Non
 
 
 # ---------------------------------------------------------------- MAIN DECISION ENGINE
-async def deal_price_for(crop, days=30):
-    return dealprice.compute(await db().list("orders", {"crop": crop, "status": "completed"}, 2000), days)
-
-
 async def _offers_for_lot(lot, fair_price):
     demands = await db().list("demands", {"status": "open", "crop": lot["crop"]})
     rels = {}
@@ -969,31 +989,17 @@ async def _offers_for_lot(lot, fair_price):
         bid = d.get("buyer_id")
         if bid and bid not in rels:
             rels[bid] = await buyer_reliability(bid)
-    dp = await deal_price_for(lot["crop"])
-    src = "verified_deals" if dp["status"] == "ok" else "market_data"
-    offers = matching.rank_offers(lot, demands, dp["reference_price"] if src == "verified_deals" else fair_price, rels)
-    for o in offers:
-        o["fairness"]["reference_source"] = src
-    return offers
+    return matching.rank_offers(lot, demands, fair_price, rels)
 
 
 @api.post("/decision/net-profit")
 async def decision(req: DecisionIn):
     """Sell now vs wait vs buyer offers -> estimated net proceeds (downside/base/best)."""
     check_crop_market(req.crop, req.market)
-    # Net-profit must work even when forecasting is unavailable (no real price data, short history, model error).
-    fc, meta, fc_status = None, {}, {"status": "ok", "reason": None}
-    try:
-        series, meta = await get_series_meta(req.crop, req.market)
-        fc = STATE["forecaster"].forecast(req.crop, req.market, series)
-        fc.update(meta)
-    except Exception as e:  # forecast is optional; never block the profit calculation
-        fc, meta = None, {}
-        fc_status = {"status": "unavailable", "reason": getattr(e, "detail", None) or str(e)}
-    price = req.current_price or (fc["current_price"] if fc else None)
-    if not price:
-        raise HTTPException(422, detail=t("dec.price_required"))
-    price_source = "farmer_input" if req.current_price else "market_data"
+    series, meta = await get_series_meta(req.crop, req.market)
+    fc = STATE["forecaster"].forecast(req.crop, req.market, series)
+    fc.update(meta)
+    price = req.current_price or fc["current_price"]
     offers = []
     if req.lot_id:
         lot = need(await db().get("lots", req.lot_id), "Lot")
@@ -1010,10 +1016,6 @@ async def decision(req: DecisionIn):
     result = netprofit.decide(req.crop, req.quantity_kg, req.grade, price, fc, offers, req.costs, heat,
                               spoilage_per_day=req.spoilage_per_day)
     result["forecast"] = fc
-    result["forecast_status"] = fc_status
-    result["price_source"] = price_source
-    if fc is None:
-        result["explanation"].append(t("dec.no_forecast"))
     result["weather"] = wx
     result["matched_offers"] = offers
     result.update(meta)
@@ -1025,8 +1027,13 @@ async def decision(req: DecisionIn):
 @api.get("/lots/{lot_id}/offers")
 async def lot_offers(lot_id: str):
     lot = need(await db().get("lots", lot_id), "Lot")
-    fc = STATE["forecaster"].forecast(lot["crop"], "Dhaka", await get_series(lot["crop"], "Dhaka"))
-    return await _offers_for_lot(lot, fc["current_price"])
+    crop = lot["crop"]
+    try:
+        series = await get_series(crop, NATIONAL_MARKET if crop in REAL_DATA_CROPS else "Dhaka")
+        fair_price = STATE["forecaster"].forecast(crop, NATIONAL_MARKET if crop in REAL_DATA_CROPS else "Dhaka", series)["current_price"]
+    except NoRealPriceDataException:
+        fair_price = 0.0
+    return await _offers_for_lot(lot, fair_price)
 
 
 @api.post("/pool/plan")
@@ -1097,7 +1104,6 @@ async def create_order(o: OrderIn, u: Optional[dict] = Depends(user_dep)):
             "lot_id": a.lot_id,
             "allocated_kg": a.allocated_kg,
             "farmer_id": lot_farmer_id,
-            "grade": lot.get("grade", "B"),
             "status": "confirmed",
             "_lot_orig": lot
         })
@@ -1347,7 +1353,18 @@ async def chat(m: ChatIn):
     # 1. Price, sell/wait, negotiate, and loss intents MUST come from real engines (bypass LLM)
     if crop and p["intent"] in ("price", "sell", "negotiate", "loss"):
         cname = i18n.crop_name(crop)
-        fc = STATE["forecaster"].forecast(crop, m.market, await get_series(crop, m.market))
+        try:
+            fc = STATE["forecaster"].forecast(crop, m.market, await get_series(crop, m.market))
+        except NoRealPriceDataException:
+            if crop in REAL_DATA_CROPS and m.market != NATIONAL_MARKET:
+                fc = STATE["forecaster"].forecast(crop, NATIONAL_MARKET, await get_series(crop, NATIONAL_MARKET))
+            else:
+                msg = (
+                    f"{cname}-এর জন্য এখনো বাস্তব ঐতিহাসিক দামের তথ্য ({MIN_HISTORY}+ দিন) সংরক্ষিত নেই।"
+                    if i18n.current_lang() == "bn"
+                    else f"Insufficient real historical price data ({MIN_HISTORY}+ days) for {cname} in {m.market}."
+                )
+                return {"reply": msg, "source": "rule_based", "parsed": p, "data": None}
         if p["intent"] == "price":
             return {"reply": asst.fmt_forecast(crop, fc), "source": "rule_based", "parsed": p, "data": fc}
         if p["intent"] == "negotiate":
@@ -1441,7 +1458,7 @@ async def counter_offer(n: NegotiateIn):
 
 
 @api.get("/alerts/price")
-async def price_alert(crop: str, market: str = "Dhaka", spike_pct: float = 10, forecast_pct: float = 7):
+async def price_alert(crop: str, market: str = NATIONAL_MARKET, spike_pct: float = 10, forecast_pct: float = 7):
     check_crop_market(crop, market)
     series = await get_series(crop, market)
     fc = STATE["forecaster"].forecast(crop, market, series)
@@ -1450,11 +1467,14 @@ async def price_alert(crop: str, market: str = "Dhaka", spike_pct: float = 10, f
 
 @api.get("/alerts/scan")
 async def alerts_scan(spike_pct: float = 10, forecast_pct: float = 7):
-    """Scans all crop x market pairs and returns only those with an alert."""
+    """Scans all crop x market pairs with real/allowed data and returns only those with an alert."""
     out = []
     for c in CROPS:
         for m in MARKETS:
-            series = await get_series(c, m)
+            try:
+                series = await get_series(c, m)
+            except NoRealPriceDataException:
+                continue
             if len(series) < MIN_HISTORY:
                 continue
             a = alertmod.compute(c, m, STATE["forecaster"].forecast(c, m, series), series, spike_pct, forecast_pct)
@@ -1513,7 +1533,7 @@ def make_thumb(data: bytes, max_side: int = 480) -> str:
 
 
 @api.post("/batches/from-photo")
-async def batch_from_photo(file: UploadFile = File(...), farmer_id: Optional[str] = Form(None), crop: str = Form("auto"),
+async def batch_from_photo(file: UploadFile = File(...), farmer_id: Optional[str] = Form(None), crop: str = Form("tomato"),
                            quantity_kg: Optional[float] = Form(None), district: Optional[str] = Form(None),
                            lat: Optional[float] = Form(None), lon: Optional[float] = Form(None),
                            harvest_date: Optional[str] = Form(None), u: Optional[dict] = Depends(user_dep)):
@@ -1525,8 +1545,7 @@ async def batch_from_photo(file: UploadFile = File(...), farmer_id: Optional[str
         raise HTTPException(401, t("err.login"))
     require_owner(u, fid)
     need(await db().get("farmers", fid), "Farmer")
-    if crop != "auto":
-        check_crop_market(crop)
+    check_crop_market(crop)
     if quantity_kg is None or quantity_kg <= 0:
         raise HTTPException(422, t("err.qty"))
     if not district and (lat is None or lon is None):
@@ -1556,10 +1575,6 @@ async def batch_from_photo(file: UploadFile = File(...), farmer_id: Optional[str
     except ImageDecodeError:
         raise HTTPException(422, t("err.img_bad"))
 
-    if grading.get("crop_status") in ("unknown_object", "crop_mismatch"):   # not the selected crop: no grade, no passport
-        raise HTTPException(422, (grading.get("image_issues") or [t("err.img_bad")])[0])
-    crop = grading["crop"]                              # crop detected from the photo
-    check_crop_market(crop)
     loc = {"lat": lat, "lon": lon} if lat is not None and lon is not None else district
     clean_harvest_date = _validate_iso_date(harvest_date) if harvest_date else dhaka_today().isoformat()
     doc = {"id": new_id("batch"), "farmer_id": fid, "crop": crop, "quantity_kg": quantity_kg, "location": loc,
@@ -1631,11 +1646,11 @@ async def list_orders(farmer_id: Optional[str] = None, buyer_id: Optional[str] =
 
 
 @api.get("/prices/history")
-async def price_history(crop: str, market: str = "Dhaka", days: int = 60):
+async def price_history(crop: str, market: str = NATIONAL_MARKET, days: int = 60):
     """Day-by-day prices for charts."""
     check_crop_market(crop, market)
     series, meta = await get_series_meta(crop, market)
-    sub = series[-max(1, min(days, 120)):]
+    sub = series[-max(1, min(days, 180)):]
     prices = [p for _, p in sub]
     resp = {
         "crop": crop,
@@ -1650,21 +1665,19 @@ async def price_history(crop: str, market: str = "Dhaka", days: int = 60):
     return resp
 
 
-@api.get("/prices/deal")
-async def prices_deal(crop: str, days: int = Query(30, ge=1, le=365)):
-    """Reference price from verified deals only (completed + payment released + no dispute). Not a forecast."""
-    check_crop_market(crop, MARKETS[0])
-    return {"crop": crop, **await deal_price_for(crop, days)}
-
-
 @api.get("/prices/today")
-async def prices_today(market: str = "Dhaka"):
-    """Market screen: today's price of every crop + 1d/7d change + 7-day forecast trend."""
+async def prices_today(market: str = NATIONAL_MARKET):
+    """Market screen: today's price of every crop with available data + 1d/7d change + 7-day forecast trend."""
     check_crop_market("tomato", market)
     out = []
+    unavailable_crops = []
     first_meta = None
     for c in CROPS:
-        series, meta = await get_series_meta(c, market)
+        try:
+            series, meta = await get_series_meta(c, market)
+        except NoRealPriceDataException:
+            unavailable_crops.append(c)
+            continue
         if first_meta is None:
             first_meta = meta
         fc = STATE["forecaster"].forecast(c, market, series)
@@ -1684,7 +1697,11 @@ async def prices_today(market: str = "Dhaka"):
         }
         item.update(meta)
         out.append(item)
-    resp = {"market": market, "prices": out, "note": t("fc.note")}
+    if not out:
+        raise NoRealPriceDataException(
+            f"No real historical price data available for market '{market}'."
+        )
+    resp = {"market": market, "prices": out, "unavailable_crops": unavailable_crops, "note": t("fc.note")}
     if first_meta:
         resp.update(first_meta)
     return resp
@@ -1700,8 +1717,13 @@ async def farmer_dashboard(farmer_id: str, u: Optional[dict] = Depends(user_dep)
     orders = await db().list("orders", {"allocations.farmer_id": farmer_id}, 1000)
     open_lots = []
     for l in [x for x in lots if x["status"] == "open"][:5]:
-        fc = STATE["forecaster"].forecast(l["crop"], "Dhaka", await get_series(l["crop"], "Dhaka"))
-        offers = await _offers_for_lot(l, fc["current_price"])
+        crop = l["crop"]
+        mk = NATIONAL_MARKET if crop in REAL_DATA_CROPS else "Dhaka"
+        try:
+            fc = STATE["forecaster"].forecast(crop, mk, await get_series(crop, mk))
+            offers = await _offers_for_lot(l, fc["current_price"])
+        except NoRealPriceDataException:
+            offers = []
         open_lots.append({"lot_id": l["id"], "crop": l["crop"], "quantity_kg": l["quantity_kg"], "grade": l["grade"],
                           "offers_count": len(offers), "best_offer": offers[0] if offers else None})
     al = await farmer_alerts(farmer_id, u)
