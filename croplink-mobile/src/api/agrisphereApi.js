@@ -7,7 +7,7 @@ const debuggerHost = Constants.expoConfig?.hostUri || Constants.manifest2?.extra
 const localIp = debuggerHost ? debuggerHost.split(':')[0] : '192.168.0.106';
 
 export const LOCAL_SERVER_URL = `http://${localIp}:8000`;
-export const RENDER_SERVER_URL = 'https://croplink-9jv9.onrender.com';
+export const RENDER_SERVER_URL = 'https://agrisphere-backend-vb4o.onrender.com';
 
 // In standalone APK build (where anyone installs it), default to Render cloud
 export const DEFAULT_SERVER_URL = (typeof __DEV__ !== 'undefined' && __DEV__ && debuggerHost)
@@ -47,7 +47,12 @@ class AgriSphereApi {
       if (savedToken) this.token = savedToken;
       if (savedLang) this.lang = savedLang;
       if (savedUrl) {
-        this.baseUrl = savedUrl;
+        if (savedUrl.includes('.onrender.com') && savedUrl.replace(/\/+$/, '') !== RENDER_SERVER_URL) {
+          this.baseUrl = RENDER_SERVER_URL;
+          AsyncStorage.setItem(SERVER_URL_KEY, RENDER_SERVER_URL).catch(() => {});
+        } else {
+          this.baseUrl = savedUrl;
+        }
       } else {
         this.baseUrl = DEFAULT_SERVER_URL;
       }
