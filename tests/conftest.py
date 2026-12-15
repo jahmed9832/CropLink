@@ -17,6 +17,8 @@ os.environ["ALLOW_SYNTHETIC_DATA"] = "true"
 os.environ["ADMIN_PHONE"] = ADMIN_PHONE
 os.environ["ADMIN_PASSWORD"] = ADMIN_PASSWORD
 os.environ["ENVIRONMENT"] = "development"
+os.environ["GEMINI_API_KEY"] = ""
+os.environ["ANTHROPIC_API_KEY"] = ""
 
 from app.config import settings
 settings.MONGODB_URI = ""
@@ -28,6 +30,8 @@ settings.ALLOW_SYNTHETIC_DATA = True
 settings.ADMIN_PHONE = ADMIN_PHONE
 settings.ADMIN_PASSWORD = ADMIN_PASSWORD
 settings.ENVIRONMENT = "development"
+settings.GEMINI_API_KEY = ""
+settings.ANTHROPIC_API_KEY = ""
 
 from app.main import app, STATE
 

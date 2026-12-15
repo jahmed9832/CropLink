@@ -95,6 +95,10 @@ C = {
     "grade.small": {"bn": "ছবিতে ফসল খুব ছোট বা দেখা যাচ্ছে না, কাছ থেকে ছবি তুলুন।",
                     "en": "The produce is too small or not visible in the photo; take the photo closer."},
     "grade.dark": {"bn": "ছবিটি খুব অন্ধকার।", "en": "The photo is too dark."},
+    "grade.wrong_crop": {"bn": "ছবিতে {sel} শনাক্ত করা যায়নি, তাই গ্রেড দেওয়া হয়নি। শুধু টমেটো, আলু বা বেগুনের পরিষ্কার ছবি দিন।", "en": "No {sel} was detected in the photo, so no grade was given. Please upload a clear photo of tomato, potato or brinjal."},
+    "grade.crop_mismatch": {"bn": "আপনি {sel} নির্বাচন করেছেন, কিন্তু ছবিটি {det}-এর মতো মনে হচ্ছে। তাই গ্রেড দেওয়া হয়নি। সঠিক ফসল নির্বাচন করে আবার ছবি দিন।", "en": "You selected {sel}, but the photo looks like {det}, so no grade was given. Select the correct crop and try again."},
+    "grade.unknown_any": {"bn": "ছবিটি চেনা যায়নি। এই সিস্টেম এখন শুধু আলু, টমেটো ও বেগুন চিনতে পারে। এই তিনটির যেকোনো একটির পরিষ্কার ছবি দিন।", "en": "Could not recognise the photo. The system currently recognises only potato, tomato and brinjal. Please upload a clear photo of one of these."},
+    "grade.note_crop": {"bn": "এআই গ্রেড (বেটা): ছোট ডেটাসেটে প্রশিক্ষিত। B মানে A ও C-এর মাঝামাঝি। বিক্রির আগে নিজে যাচাই করুন।", "en": "AI grade (beta), trained on a small dataset. B means between A and C. Please confirm before selling."},
     # ---- assistant
     "trend.up": {"bn": "বাড়তে পারে", "en": "may rise"}, "trend.down": {"bn": "কমতে পারে", "en": "may fall"},
     "trend.flat": {"bn": "মোটামুটি একই থাকতে পারে", "en": "may stay about the same"},

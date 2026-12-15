@@ -260,7 +260,7 @@ class AgriSphereApi {
   }
 
   // Grading & Batches
-  async gradePhotoBase64(base64Data, crop = 'tomato') {
+  async gradePhotoBase64(base64Data, crop = 'auto') {
     return this.request('/grade-json', {
       method: 'POST',
       body: JSON.stringify({
@@ -270,7 +270,7 @@ class AgriSphereApi {
     });
   }
 
-  async gradePhotoOnly(uri, crop = 'tomato') {
+  async gradePhotoOnly(uri, crop = 'auto') {
     const formData = new FormData();
     const cleanUri = Platform.OS === 'android' ? uri : uri.replace('file://', '');
     formData.append('file', {
@@ -286,7 +286,7 @@ class AgriSphereApi {
     });
   }
 
-  async gradePhotoFromUri(uri, crop = 'tomato', quantityKg = 500, district = 'Gazipur', farmerId = null) {
+  async gradePhotoFromUri(uri, crop = 'auto', quantityKg = 500, district = 'Gazipur', farmerId = null) {
     const formData = new FormData();
     const cleanUri = Platform.OS === 'android' ? uri : uri.replace('file://', '');
     const filename = uri.split('/').pop() || 'produce.jpg';

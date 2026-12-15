@@ -41,7 +41,7 @@ def test_from_photo_with_no_farmer_id_stores_token_farmer_id(client, farmer_auth
 
     resp = client.post(
         "/batches/from-photo",
-        data={"crop": "tomato", "quantity_kg": 100, "district": "Bogura"},
+        data={"crop": "chili", "quantity_kg": 100, "district": "Bogura"},
         files={"file": ("test.jpg", jpeg_bytes, "image/jpeg")},
         headers=farmer_headers,
     )

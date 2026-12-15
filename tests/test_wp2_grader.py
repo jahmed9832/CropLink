@@ -38,28 +38,30 @@ def test_dark_brown_png_visible_defect_pct_bounded():
     assert 0 <= res["visible_defect_pct"] <= 100.0, f"Defect pct out of bounds: {res['visible_defect_pct']}"
 
 
-def test_valid_synthetic_jpeg_still_grades(client, farmer_headers):
+def test_valid_synthetic_jpeg_still_grades(client, farmer_headers, monkeypatch):
+    from app.main import STATE
     rng = np.random.default_rng(42)
     img = synth_image("A", rng)
     buf = io.BytesIO()
     img.save(buf, format="JPEG")
     data = buf.getvalue()
 
-    # Direct grader test
+    # Direct generic grader fallback test
     g = Grader()
+    g.crop_grader = None
     res = g.grade_bytes(data, crop="tomato")
     assert res["grade"] in ("A", "B", "C")
     assert res["confidence"] > 0
     assert res["crop"] == "tomato"
 
-    # API /grade
+    # API /grade and /grade-json fallback test
+    monkeypatch.setattr(STATE["grader"], "crop_grader", None)
     files = {"file": ("test.jpg", data, "image/jpeg")}
     res_api = client.post("/grade", files=files, headers=farmer_headers)
     assert res_api.status_code == 200
     assert res_api.json()["grade"] in ("A", "B", "C")
     assert res_api.json()["crop"] == "tomato"
 
-    # API /grade-json
     b64 = base64.b64encode(data).decode()
     res_json = client.post("/grade-json", json={"photo_base64": b64, "crop": "potato"}, headers=farmer_headers)
     assert res_json.status_code == 200

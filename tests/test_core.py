@@ -27,7 +27,7 @@ def test_grader():
     for grade in "ABC":
         for _ in range(20):
             buf = io.BytesIO(); synth_image(grade, rng).save(buf, "JPEG")
-            ok += g.grade_bytes(buf.getvalue())["grade"] == grade
+            ok += g.grade_bytes(buf.getvalue(), crop="chili")["grade"] == grade
     print("grader jpeg acc", ok / 60)
     assert ok / 60 > 0.8
     blank = io.BytesIO(); __import__("PIL.Image", fromlist=["x"]).new("RGB", (50, 50), (240, 240, 240)).save(blank, "PNG")

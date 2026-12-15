@@ -29,6 +29,7 @@ from .engine import alerts as alertmod
 from .engine import demand as demandmod
 from .engine import matching, negotiation, netprofit, pooling, reliability
 from .engine.constants import CROPS, GRADE_FACTOR, GRADE_RANK, MARKETS, NATIONAL_MARKET, REAL_DATA_CROPS, coords, haversine_km, dhaka_today
+from .ml import vision_llm
 from .ml.forecaster import MIN_HISTORY, Forecaster
 from .ml.grader import Grader, ImageDecodeError
 from .ml.preprocess import GEOGRAPHIC_SCOPE
@@ -595,6 +596,14 @@ async def health():
         "db_ping": ok,
         "forecaster": fc_metrics,
         "grader": gr_metrics,
+        "vision_grader": vision_llm.status(),
+        "crop_grader": {
+            "mode": "auto-detect: tomato / potato / brinjal; no grade for anything else",
+            "loaded": bool(gr and getattr(gr, "crop_grader", None)),
+            "error": getattr(gr, "crop_grader_error", None) if gr else None,
+            "crops": ["tomato", "potato", "brinjal"],
+            "data_source": (gr.crop_grader.metrics.get("data_source") if gr and getattr(gr, "crop_grader", None) else None),
+        },
         "warnings": {
             "forecaster": fc_metrics.get("warning"),
             "grader": gr_metrics.get("warning")
@@ -883,7 +892,7 @@ async def forecast(crop: str, market: str = NATIONAL_MARKET):
 # ---------------------------------------------------------------- grading + batches
 class GradeJsonIn(BaseModel):
     photo_base64: str = Field(..., max_length=28 * 1024 * 1024)
-    crop: Optional[str] = "tomato"
+    crop: Optional[str] = "auto"      # "auto" = detect tomato / potato / brinjal from the photo
 
 
 @api.post("/grade-json")
@@ -897,9 +906,14 @@ async def grade_photo_json(b: GradeJsonIn):
     except ImageDecodeError:
         raise HTTPException(422, t("err.img_bad"))
 
+    if grading.get("crop_status") in ("unknown_object", "crop_mismatch"):   # not the selected crop: no grade, no passport
+        raise HTTPException(422, (grading.get("image_issues") or [t("err.img_bad")])[0])
+    crop = grading["crop"]                              # crop detected from the photo
+    check_crop_market(crop)
+
 
 @api.post("/grade")
-async def grade_photo(file: UploadFile = File(...), crop: Optional[str] = Form("tomato")):
+async def grade_photo(file: UploadFile = File(...), crop: Optional[str] = Form("auto")):
     if "grader" not in STATE or STATE["grader"] is None:
         raise HTTPException(503, "Grader model not available")
     chunks = []
@@ -920,6 +934,11 @@ async def grade_photo(file: UploadFile = File(...), crop: Optional[str] = Form("
         return await asyncio.to_thread(STATE["grader"].grade_bytes, data, crop)
     except ImageDecodeError:
         raise HTTPException(422, t("err.img_bad"))
+
+    if grading.get("crop_status") in ("unknown_object", "crop_mismatch"):   # not the selected crop: no grade, no passport
+        raise HTTPException(422, (grading.get("image_issues") or [t("err.img_bad")])[0])
+    crop = grading["crop"]                              # crop detected from the photo
+    check_crop_market(crop)
 
 
 
@@ -1533,7 +1552,7 @@ def make_thumb(data: bytes, max_side: int = 480) -> str:
 
 
 @api.post("/batches/from-photo")
-async def batch_from_photo(file: UploadFile = File(...), farmer_id: Optional[str] = Form(None), crop: str = Form("tomato"),
+async def batch_from_photo(file: UploadFile = File(...), farmer_id: Optional[str] = Form(None), crop: str = Form("auto"),
                            quantity_kg: Optional[float] = Form(None), district: Optional[str] = Form(None),
                            lat: Optional[float] = Form(None), lon: Optional[float] = Form(None),
                            harvest_date: Optional[str] = Form(None), u: Optional[dict] = Depends(user_dep)):
@@ -1545,7 +1564,8 @@ async def batch_from_photo(file: UploadFile = File(...), farmer_id: Optional[str
         raise HTTPException(401, t("err.login"))
     require_owner(u, fid)
     need(await db().get("farmers", fid), "Farmer")
-    check_crop_market(crop)
+    if crop != "auto":
+        check_crop_market(crop)
     if quantity_kg is None or quantity_kg <= 0:
         raise HTTPException(422, t("err.qty"))
     if not district and (lat is None or lon is None):
@@ -1574,6 +1594,11 @@ async def batch_from_photo(file: UploadFile = File(...), farmer_id: Optional[str
         thumb = await asyncio.to_thread(make_thumb, data)
     except ImageDecodeError:
         raise HTTPException(422, t("err.img_bad"))
+
+    if grading.get("crop_status") in ("unknown_object", "crop_mismatch"):   # not the selected crop: no grade, no passport
+        raise HTTPException(422, (grading.get("image_issues") or [t("err.img_bad")])[0])
+    crop = grading["crop"]                              # crop detected from the photo
+    check_crop_market(crop)
 
     loc = {"lat": lat, "lon": lon} if lat is not None and lon is not None else district
     clean_harvest_date = _validate_iso_date(harvest_date) if harvest_date else dhaka_today().isoformat()

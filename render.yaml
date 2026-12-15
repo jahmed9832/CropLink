@@ -26,6 +26,12 @@ services:
         sync: false
       - key: GEMINI_API_KEY
         sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: VISION_MODEL
+        sync: false
+      - key: VISION_ENABLED
+        value: "true"
       - key: GEMINI_MODEL
         value: gemini-2.5-flash
       - key: DEFAULT_LANG
