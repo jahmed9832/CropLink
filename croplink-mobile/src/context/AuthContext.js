@@ -4,7 +4,7 @@ import api from '../api/agrisphereApi';
 import { TRANSLATIONS } from '../constants/translations';
 
 const AuthContext = createContext(null);
-const MIN_SPLASH_MS = 1100;
+const SPLASH_DURATION_MS = 1500;
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
@@ -15,7 +15,6 @@ export const AuthProvider = ({ children }) => {
   const [serverUrl, setServerUrl] = useState(api.baseUrl);
 
   const runBootSequence = useCallback(async (force = false) => {
-    const startMs = Date.now();
     setBootStatus('waking');
     setServerStatus('waking');
     const ok = await api.wakeUpServer((st) => {
@@ -27,17 +26,16 @@ export const AuthProvider = ({ children }) => {
 
     if (ok) {
       setBootStatus('ready');
-      const remaining = Math.max(450, MIN_SPLASH_MS - (Date.now() - startMs));
-      setTimeout(() => {
-        setBooting(false);
-      }, remaining);
     }
     return ok;
   }, []);
 
   useEffect(() => {
     let mounted = true;
+    let bootTimer = null;
+
     async function loadInitialData() {
+      const startMs = Date.now();
       await api.init();
       if (!mounted) return;
       setLang(api.lang);
@@ -45,27 +43,53 @@ export const AuthProvider = ({ children }) => {
 
       const savedUser = await api.getSavedUser();
       if (!mounted) return;
-      if (savedUser) {
+      if (savedUser && savedUser.token) {
         setUser(savedUser);
+        // Verify/refresh profile in background without blocking the 1.5s splash
+        api.request('/auth/me').then((me) => {
+          if (!mounted || !me) return;
+          if (me.profile) {
+            setUser((prev) => (prev ? { ...prev, profile: me.profile } : prev));
+          }
+        }).catch((err) => {
+          if (mounted && err?.status === 401) {
+            api.logout().then(() => {
+              if (mounted) setUser(null);
+            });
+          }
+        });
       }
 
-      // Hold the branded logo splash screen while verifying/waking backend
-      await runBootSequence(false);
+      // Ping backend in background (kept warm 24/7 by UptimeRobot)
+      runBootSequence(false);
+
+      // Show branded logo loading screen for 1.5s, then open Dashboard (if logged in) or Login
+      const remaining = Math.max(0, SPLASH_DURATION_MS - (Date.now() - startMs));
+      bootTimer = setTimeout(() => {
+        if (mounted) setBooting(false);
+      }, remaining);
     }
 
     loadInitialData();
     return () => {
       mounted = false;
+      if (bootTimer) clearTimeout(bootTimer);
     };
   }, [runBootSequence]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
-        api.wakeUpServer(setServerStatus, { force: true });
+        api.wakeUpServer(setServerStatus, { force: true, maxAttempts: 1 });
       }
     });
-    return () => sub.remove();
+    const heartbeat = setInterval(() => {
+      api.wakeUpServer(setServerStatus, { force: true, maxAttempts: 1 });
+    }, 45000);
+    return () => {
+      sub.remove();
+      clearInterval(heartbeat);
+    };
   }, []);
 
   const toggleLanguage = () => {

@@ -71,7 +71,7 @@ class AgriSphereApi {
     AsyncStorage.setItem(LANG_KEY, lang).catch(() => {});
   }
 
-  async wakeUpServer(onStatusChange, { force = false, maxAttempts = 3 } = {}) {
+  async wakeUpServer(onStatusChange, { force = false, maxAttempts = 2 } = {}) {
     if (this.isServerAwake && !force) {
       if (onStatusChange) onStatusChange('active');
       return true;
@@ -82,7 +82,7 @@ class AgriSphereApi {
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        const res = await this.health(attempt === 1 ? 45000 : 25000);
+        const res = await this.health(attempt === 1 ? 8000 : 15000);
         if (res && (res.status === 'ok' || res.status === 'degraded')) {
           this.isServerAwake = true;
           this.isWakingUp = false;
@@ -91,7 +91,7 @@ class AgriSphereApi {
         }
       } catch (_) {
         if (attempt < maxAttempts) {
-          await new Promise((r) => setTimeout(r, 1500));
+          await new Promise((r) => setTimeout(r, 800));
         }
       }
     }

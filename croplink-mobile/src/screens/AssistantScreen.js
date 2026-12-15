@@ -48,6 +48,15 @@ export default function AssistantScreen() {
   const scrollRef = useRef(null);
   const [autoSpeak, setAutoSpeak] = useState(false);
   const [speakingIdx, setSpeakingIdx] = useState(null);
+  const voicesRef = useRef([]);
+
+  useEffect(() => {
+    Speech.getAvailableVoicesAsync()
+      .then((list) => {
+        if (Array.isArray(list)) voicesRef.current = list;
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     setMessages((prev) => {
@@ -69,8 +78,16 @@ export default function AssistantScreen() {
     };
   }, []);
 
+  const cleanSpeechText = (raw) =>
+    String(raw || '')
+      .replace(/[*_`#>]/g, ' ')
+      .replace(/৳/g, lang === 'bn' ? ' টাকা ' : ' taka ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
   const speakText = (text, id = 'draft') => {
-    if (!text) return;
+    const clean = cleanSpeechText(text);
+    if (!clean) return;
     if (speakingIdx === id) {
       Speech.stop();
       setSpeakingIdx(null);
@@ -78,14 +95,32 @@ export default function AssistantScreen() {
     }
     Speech.stop();
     setSpeakingIdx(id);
-    const hasBangla = /[\u0980-\u09FF]/.test(text);
-    Speech.speak(text, {
-      language: hasBangla || lang === 'bn' ? 'bn-BD' : 'en-US',
-      rate: 1.0,
+    const hasBangla = /[\u0980-\u09FF]/.test(clean);
+    const targetLang = hasBangla || lang === 'bn' ? 'bn-BD' : 'en-US';
+    const voices = voicesRef.current || [];
+    const matched = voices.find((v) =>
+      hasBangla
+        ? (v.language || '').toLowerCase().startsWith('bn')
+        : (v.language || '').toLowerCase().startsWith('en')
+    );
+
+    const opts = {
+      language: matched ? matched.language : targetLang,
+      ...(matched?.identifier ? { voice: matched.identifier } : {}),
+      rate: 0.96,
       onDone: () => setSpeakingIdx(null),
       onStopped: () => setSpeakingIdx(null),
-      onError: () => setSpeakingIdx(null),
-    });
+      onError: () => {
+        // Fallback once without forcing a locale voice if device lacks bn-BD TTS pack
+        Speech.speak(clean, {
+          rate: 0.96,
+          onDone: () => setSpeakingIdx(null),
+          onStopped: () => setSpeakingIdx(null),
+          onError: () => setSpeakingIdx(null),
+        });
+      },
+    };
+    Speech.speak(clean, opts);
   };
 
   const handleSendMessage = async () => {
@@ -413,19 +448,43 @@ export default function AssistantScreen() {
                   </Text>
                 </View>
 
-                <TouchableOpacity
-                  onPress={() =>
-                    copyToClipboard(
-                      lang === 'bn'
-                        ? (draftResult.offers?.[0]?.draft_message_bn || draftResult.offers?.[0]?.draft_message || '')
-                        : (draftResult.offers?.[0]?.draft_message_en || draftResult.offers?.[0]?.draft_message || '')
-                    )
-                  }
-                  style={styles.copyBtn}
-                >
-                  <Ionicons name="copy-outline" size={16} color={COLORS.cyan} />
-                  <Text style={styles.copyBtnText}>{t.copyMessage}</Text>
-                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <TouchableOpacity
+                    onPress={() =>
+                      copyToClipboard(
+                        lang === 'bn'
+                          ? (draftResult.offers?.[0]?.draft_message_bn || draftResult.offers?.[0]?.draft_message || '')
+                          : (draftResult.offers?.[0]?.draft_message_en || draftResult.offers?.[0]?.draft_message || '')
+                      )
+                    }
+                    style={[styles.copyBtn, { flex: 1 }]}
+                  >
+                    <Ionicons name="copy-outline" size={16} color={COLORS.cyan} />
+                    <Text style={styles.copyBtnText}>{t.copyMessage}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() =>
+                      speakText(
+                        lang === 'bn'
+                          ? (draftResult.offers?.[0]?.draft_message_bn || draftResult.offers?.[0]?.draft_message || '')
+                          : (draftResult.offers?.[0]?.draft_message_en || draftResult.offers?.[0]?.draft_message || ''),
+                        'draft'
+                      )
+                    }
+                    style={[styles.copyBtn, { flex: 1 }]}
+                  >
+                    <Ionicons
+                      name={speakingIdx === 'draft' ? 'stop-circle-outline' : 'volume-high-outline'}
+                      size={16}
+                      color={COLORS.cyan}
+                    />
+                    <Text style={styles.copyBtnText}>
+                      {speakingIdx === 'draft'
+                        ? (lang === 'bn' ? 'থামান' : 'Stop')
+                        : (lang === 'bn' ? 'শুনুন' : 'Listen')}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               </Card>
             )}
           </ScrollView>

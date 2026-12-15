@@ -50,9 +50,9 @@ export default function SplashLoadingScreen({
 
   useEffect(() => {
     if (bootStatus === 'ready') {
-      Animated.timing(progress, { toValue: 1, duration: 350, useNativeDriver: false }).start();
+      Animated.timing(progress, { toValue: 1, duration: 250, useNativeDriver: false }).start();
     } else if (bootStatus === 'waking' || bootStatus === 'checking') {
-      Animated.timing(progress, { toValue: 0.78, duration: 28000, useNativeDriver: false }).start();
+      Animated.timing(progress, { toValue: 0.92, duration: 1350, useNativeDriver: false }).start();
     }
   }, [bootStatus, progress]);
 

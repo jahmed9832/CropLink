@@ -26,9 +26,11 @@ export default function PoolingScreen() {
   const [ordering, setOrdering] = useState(false);
   const [error, setError] = useState('');
 
-  const loadDemands = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const loadDemands = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const res = await api.getDemands();
       if (res && Array.isArray(res)) {
@@ -39,15 +41,19 @@ export default function PoolingScreen() {
         setDemands([]);
       }
     } catch (err) {
-      setError(err.message || (lang === 'bn' ? 'চাহিদা তালিকা লোড করা যায়নি।' : 'Failed to load open demands.'));
-      setDemands([]);
+      if (!silent) {
+        setError(err.message || (lang === 'bn' ? 'চাহিদা তালিকা লোড করা যায়নি।' : 'Failed to load open demands.'));
+        setDemands([]);
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [lang]);
 
   useEffect(() => {
     loadDemands();
+    const timer = setInterval(() => loadDemands(true), 30000);
+    return () => clearInterval(timer);
   }, [loadDemands]);
 
   const handleGeneratePool = async (demand) => {

@@ -107,11 +107,28 @@ export default function DashboardPage() {
   const speak = useCallback(
     (text) => {
       if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text) return;
+      const clean = String(text)
+        .replace(/[*_`#>]/g, ' ')
+        .replace(/৳/g, lang === 'bn' ? ' টাকা ' : ' taka ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!clean) return;
       window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      const hasBn = /[\u0980-\u09FF]/.test(text);
-      utter.lang = hasBn || lang === 'bn' ? 'bn-BD' : 'en-US';
-      utter.rate = 1.02;
+      const utter = new SpeechSynthesisUtterance(clean);
+      const hasBn = /[\u0980-\u09FF]/.test(clean);
+      const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+      const matched = voices.find((v) =>
+        hasBn
+          ? (v.lang || '').toLowerCase().startsWith('bn')
+          : (v.lang || '').toLowerCase().startsWith('en')
+      );
+      if (matched) {
+        utter.voice = matched;
+        utter.lang = matched.lang;
+      } else {
+        utter.lang = hasBn || lang === 'bn' ? 'bn-BD' : 'en-US';
+      }
+      utter.rate = 0.98;
       window.speechSynthesis.speak(utter);
     },
     [lang],
@@ -263,7 +280,16 @@ export default function DashboardPage() {
         sendMessageText(transcript);
       }
     };
-    r.onerror = () => setListening(false);
+    r.onerror = (ev) => {
+      setListening(false);
+      if (ev?.error === 'not-allowed' || ev?.error === 'service-not-allowed') {
+        setErr('Microphone permission denied. Allow mic access in browser settings to use voice input.');
+      } else if (ev?.error === 'no-speech') {
+        setErr('No speech detected. Please tap Voice and speak clearly.');
+      } else if (ev?.error && ev.error !== 'aborted') {
+        setErr(`Voice input error (${ev.error}). You can also type your message below.`);
+      }
+    };
     r.onend = () => setListening(false);
     recogRef.current = r;
     setListening(true);

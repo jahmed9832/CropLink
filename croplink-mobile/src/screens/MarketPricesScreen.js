@@ -30,9 +30,11 @@ export default function MarketPricesScreen() {
   const [error, setError] = useState('');
   const [watching, setWatching] = useState(false);
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const fetchData = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const [todayRes, forecastRes, radarRes] = await Promise.all([
         api.getTodayPrices(selectedMarket),
@@ -49,14 +51,18 @@ export default function MarketPricesScreen() {
         setRadar(null);
       }
     } catch (err) {
-      setError(err.message || (lang === 'bn' ? 'বাজার দর লোড করা যায়নি।' : 'Failed to load market data.'));
+      if (!silent) {
+        setError(err.message || (lang === 'bn' ? 'বাজার দর লোড করা যায়নি।' : 'Failed to load market data.'));
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [selectedCrop, selectedMarket, lang]);
 
   useEffect(() => {
     fetchData();
+    const timer = setInterval(() => fetchData(true), 30000);
+    return () => clearInterval(timer);
   }, [fetchData]);
 
   const handleWatchPrice = async () => {
