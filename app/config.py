@@ -17,9 +17,6 @@ class Settings:
     AUTH_REQUIRED: bool = _env("AUTH_REQUIRED", "true").lower() == "true"
     OPENWEATHER_API_KEY: str = _env("OPENWEATHER_API_KEY", "")
     GEMINI_API_KEY: str = _env("GEMINI_API_KEY", "")
-    ANTHROPIC_API_KEY: str = _env("ANTHROPIC_API_KEY", "")
-    VISION_MODEL: str = _env("VISION_MODEL", "")          # empty = provider default
-    VISION_ENABLED: str = _env("VISION_ENABLED", "true")  # "false" forces the local model
     GEMINI_MODEL: str = _env("GEMINI_MODEL", "gemini-2.5-flash")
     ADMIN_PHONE: str = _env("ADMIN_PHONE", "")
     ADMIN_PASSWORD: str = _env("ADMIN_PASSWORD", "")
