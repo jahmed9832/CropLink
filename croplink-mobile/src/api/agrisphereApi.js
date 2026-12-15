@@ -8,6 +8,7 @@ const localIp = debuggerHost ? debuggerHost.split(':')[0] : '192.168.0.106';
 
 export const LOCAL_SERVER_URL = `http://${localIp}:8000`;
 export const RENDER_SERVER_URL = 'https://agrisphere-backend-vb4o.onrender.com';
+export const VERCEL_PROXY_URL = 'https://crop-link-sigma.vercel.app/api';
 
 // In standalone APK build (where anyone installs it), default to Render cloud
 export const DEFAULT_SERVER_URL = (typeof __DEV__ !== 'undefined' && __DEV__ && debuggerHost)
@@ -80,19 +81,32 @@ class AgriSphereApi {
     this.isWakingUp = true;
     if (onStatusChange) onStatusChange('waking');
 
+    const candidates =
+      this.baseUrl === RENDER_SERVER_URL
+        ? [RENDER_SERVER_URL, VERCEL_PROXY_URL]
+        : this.baseUrl === VERCEL_PROXY_URL
+          ? [VERCEL_PROXY_URL, RENDER_SERVER_URL]
+          : [this.baseUrl];
+
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      try {
-        const res = await this.health(attempt === 1 ? 8000 : 15000);
-        if (res && (res.status === 'ok' || res.status === 'degraded')) {
-          this.isServerAwake = true;
-          this.isWakingUp = false;
-          if (onStatusChange) onStatusChange('active');
-          return true;
+      for (const candidate of candidates) {
+        const prevBase = this.baseUrl;
+        try {
+          this.baseUrl = candidate;
+          const res = await this.health(attempt === 1 ? 6500 : 12000);
+          if (res && (res.status === 'ok' || res.status === 'degraded')) {
+            this.isServerAwake = true;
+            this.isWakingUp = false;
+            if (onStatusChange) onStatusChange('active');
+            return true;
+          }
+          this.baseUrl = prevBase;
+        } catch (_) {
+          this.baseUrl = prevBase;
         }
-      } catch (_) {
-        if (attempt < maxAttempts) {
-          await new Promise((r) => setTimeout(r, 800));
-        }
+      }
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 600));
       }
     }
 
@@ -158,8 +172,13 @@ class AgriSphereApi {
       return data;
     } catch (err) {
       clearTimeout(timeoutId);
+      // Automatic failover to Vercel edge proxy on network errors (e.g. ISP blocking *.onrender.com)
+      if (!(err instanceof ApiError) && !options._failoverTried && this.baseUrl === RENDER_SERVER_URL) {
+        this.baseUrl = VERCEL_PROXY_URL;
+        return this.request(path, { ...options, _failoverTried: true }, customTimeoutMs);
+      }
       if (err.name === 'AbortError') {
-        throw new ApiError(0, 'Server is taking longer to respond. It may be waking up, please retry.');
+        throw new ApiError(0, 'Server is taking longer to respond. Please retry.');
       }
       throw err;
     }

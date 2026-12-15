@@ -19,6 +19,7 @@ export const AuthProvider = ({ children }) => {
     setServerStatus('waking');
     const ok = await api.wakeUpServer((st) => {
       setServerStatus(st);
+      setServerUrl(api.baseUrl);
       if (st === 'active') setBootStatus('ready');
       else if (st === 'offline') setBootStatus('offline');
       else setBootStatus('waking');
@@ -78,14 +79,18 @@ export const AuthProvider = ({ children }) => {
   }, [runBootSequence]);
 
   useEffect(() => {
+    const syncStatus = (st) => {
+      setServerStatus(st);
+      setServerUrl(api.baseUrl);
+    };
     const sub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
-        api.wakeUpServer(setServerStatus, { force: true, maxAttempts: 1 });
+        api.wakeUpServer(syncStatus, { force: true, maxAttempts: 1 });
       }
     });
     const heartbeat = setInterval(() => {
-      api.wakeUpServer(setServerStatus, { force: true, maxAttempts: 1 });
-    }, 45000);
+      api.wakeUpServer(syncStatus, { force: true, maxAttempts: 1 });
+    }, 20000);
     return () => {
       sub.remove();
       clearInterval(heartbeat);

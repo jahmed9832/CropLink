@@ -78,9 +78,38 @@ def fetch_weather(loc):
             return out
     except Exception as e:
         LAST_ERROR["msg"] = f"Open-Meteo error: {e}"
-        logger.warning("Open-Meteo failed: %s", e)
+        logger.warning("Open-Meteo failed: %s, trying MET Norway", e)
 
-    # 3. Default fallback if completely offline (cache failures for 3 minutes)
+    # 3. MET Norway Locationforecast (100% free, zero API key, cloud-friendly)
+    met_url = f"https://api.met.no/weatherapi/locationforecast/2.0/compact?lat={lat:.4f}&lon={lon:.4f}"
+    try:
+        req = urllib.request.Request(
+            met_url,
+            headers={"User-Agent": "CropLink/1.0 https://github.com/jahmed9832/CropLink"},
+        )
+        with urllib.request.urlopen(req, timeout=6) as r:
+            data = json.load(r)
+            first = ((data.get("properties") or {}).get("timeseries") or [{}])[0]
+            block = first.get("data") or {}
+            details = (block.get("instant") or {}).get("details") or {}
+            sym = ((block.get("next_1_hours") or {}).get("summary") or {}).get("symbol_code", "clear")
+            out = {
+                "temperature_c": float(details["air_temperature"]),
+                "humidity": int(round(float(details.get("relative_humidity", 70)))),
+                "description": str(sym).replace("_", " "),
+                "source": "met-norway",
+                "is_fallback": False,
+            }
+            LAST_ERROR["msg"] = None
+            if len(_cache) >= MAX_CACHE_SIZE:
+                _cache.pop(next(iter(_cache)))
+            _cache[ck] = (time.time(), out, 1800)
+            return out
+    except Exception as e:
+        LAST_ERROR["msg"] = f"Weather fetch error: {e}"
+        logger.warning("MET Norway failed: %s", e)
+
+    # 4. Default fallback if completely offline (cache failures for 3 minutes)
     fallback = {
         "temperature_c": 30.0,
         "humidity": 65,

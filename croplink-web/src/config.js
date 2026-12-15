@@ -1,5 +1,7 @@
-// Mirrors RENDER_SERVER_URL in croplink-mobile/src/api/agrisphereApi.js.
-export const API_URL = (import.meta.env.VITE_API_URL || 'https://agrisphere-backend-vb4o.onrender.com').replace(/\/+$/, '');
+// Uses same-origin /api Vercel proxy in browser (immune to ISP/QUIC blocks on *.onrender.com),
+// or VITE_API_URL if explicitly configured.
+const defaultApi = typeof window !== 'undefined' ? '/api' : 'https://agrisphere-backend-vb4o.onrender.com';
+export const API_URL = (import.meta.env.VITE_API_URL || defaultApi).replace(/\/+$/, '');
 
 export const ROUTES = {
   home: '/',
