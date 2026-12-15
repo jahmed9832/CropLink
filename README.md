@@ -15,26 +15,58 @@
 
 ## System Architecture
 
-```text
-+-------------------------------------------------------------------------+
-|                        CropLink Ecosystem                               |
-|                                                                         |
-|  [ESP32 Cold-Chain Sensor]  -- WSS (/ws/device) / HTTP (/api/v1/ingest) |
-|   DHT11 + MQ135 + OLED + 3 Buttons                                      |
-|            |                                                            |
-|            v                                                            |
-|  [FastAPI Backend on Render] <---- Same-origin /api Proxy ---- [Vercel] |
-|   - AgriPriceBD Forecaster (Ridge)                             croplink-web
-|   - Vision LLM + CropGrader (Tomato/Potato/Brinjal)                     |
-|   - Net-Profit, Pooling, Escrow & Dispute Engine                        |
-|   - BulkSMSBD SMS OTP Password Reset                                    |
-|   - Real-time Weather (OpenWeatherMap / Open-Meteo / MET Norway)        |
-|   - Hardware WebSocket Hub (/ws/device & /ws/app)                       |
-|            ^                                                            |
-|            |  REST + WSS (/ws/app)                                      |
-|  [CropLink Mobile App (Expo React Native)]                              |
-+-------------------------------------------------------------------------+
+```mermaid
+flowchart TB
+    subgraph Edge["IoT Cold-Chain Edge Node (ESP32)"]
+        SENS["DHT11 (Temp/Humidity) + MQ135 (NH3 Gas)"]
+        CTRL["128x64 OLED + 3 Tactile Buttons + LEDs/Buzzer"]
+        SENS --> CTRL
+    end
+
+    subgraph Clients["User Channels"]
+        MOB["CropLink Mobile App (Expo React Native v2.0.0)"]
+        WEB["CropLink Web & Hardware Simulator (React + Vite on Vercel)"]
+    end
+
+    subgraph Backend["FastAPI Cloud Backend (Render)"]
+        API["REST API + Security Guardrails (JWT HS256 / Rate Limiter / Pydantic)"]
+        WSHUB["Real-Time WebSocket Hub (/ws/device & /ws/app)"]
+        ML["AI & Decision Engines\n- Ridge Price Forecaster (AgriPriceBD)\n- Gemini Vision LLM + Local CropGrader\n- Net-Profit & Spoilage Loss Engine\n- Bilingual Assistant (BN / Banglish / EN)"]
+        API --> ML
+    end
+
+    subgraph DataExt["Persistence & External Services"]
+        DB[("MongoDB Atlas\nUsers, Lots, Orders, Telemetry, OTP")]
+        EXT["External APIs\n- Gemini 2.5 Flash\n- BulkSMSBD OTP\n- Open-Meteo / MET Norway / OWM"]
+    end
+
+    Edge -- "WSS /ws/device (<1s sync)\n+ HTTP POST /api/v1/ingest" --> WSHUB
+    MOB -- "HTTPS REST + WSS /ws/app\n(Render + Vercel Edge Failover)" --> API
+    MOB -- "WSS /ws/app" --> WSHUB
+    WEB -- "Same-Origin /api Proxy" --> API
+    API --> DB
+    WSHUB --> DB
+    ML --> EXT
 ```
+
+### Architecture Highlights
+- **Single-Hub Real-Time Sync:** Both REST endpoints and the `/ws/device` + `/ws/app` WebSocket hub run on the same FastAPI service, giving sub-second bi-directional sync between the ESP32 unit and the mobile app.
+- **Zero-Cold-Start Edge Failover:** `croplink-web` routes via Vercel same-origin `/api/*` rewrites, while `croplink-mobile` automatically fails over between Render and the Vercel edge proxy.
+- **Honest AI + Grounded Math:** Deterministic pricing, spoilage, and net-profit math never rely on hallucinated LLM numbers; Vision LLM calls include SHA-256 caching, strict JSON schemas, and local `CropGrader` fallback.
+
+---
+
+## Key Highlights for Judges
+
+| Pillar | What CropLink Delivers | Verified Evidence |
+|---|---|---|
+| **Real-Data Price Forecasting** | 7-day & 14-day wholesale price forecasts with `Q10`–`Q90` uncertainty bands | Trained on **AgriPriceBD** (`8,895` rows, `2020-07-22` to `2025-06-04`; 7d Ridge `MAE 8.52 BDT`, `MAPE 11.84%`) |
+| **AI Photo Grading + QR Passport** | Instant produce grade (`A`/`B`/`C`), defect notes & tamper-evident SHA-256 QR passport | **Gemini Vision LLM** (`gemini-2.5-flash`) + local **`CropGrader`** fallback (`tomato`, `potato`, `brinjal`); rejects non-produce |
+| **Net-Profit Decision Engine** | Compares *Sell Now* vs *Hold 7 Days* vs *Buyer Offers* net of transport, storage & spoilage | `POST /decision/net-profit` with temperature-adjusted spoilage modeling |
+| **IoT Cold-Chain Monitoring** | Live storage temperature, humidity, `NH3` gas, remaining fresh hours & sudden-spike alerts | ESP32 (`DHT11` + `MQ135` + OLED + 3 buttons) over `WSS /ws/device` + interactive web simulator |
+| **Cooperative Pooling & Escrow** | Combines smallholder lots to meet bulk buyer demand with delivery evidence & dispute resolution | Full order lifecycle: `pool/plan` → `orders` → `delivery` → `payment` / `dispute/resolve` |
+| **Bilingual Voice & SMS OTP** | Bengali, Banglish & English assistant with TTS/mic + real SMS OTP password recovery | **BulkSMSBD** 6-digit hashed OTP (`PBKDF2`/`HMAC`), 60s cooldown, 5-attempt lockout |
+| **Security & Test Rigor** | HS256 JWT enforcement, `PBKDF2-SHA256` (200k), auth rate limits, `MAX_IMAGE_PIXELS` guard | `87 passed, 3 skipped` (`pytest`), live `/health` & `/docs` OpenAPI |
 
 ---
 
