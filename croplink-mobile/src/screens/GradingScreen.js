@@ -52,7 +52,7 @@ function VisualQrMatrix({ seedText = 'croplink-batch' }) {
 
 export default function GradingScreen() {
   const { t, lang, user } = useAuth();
-  const [selectedCrop, setSelectedCrop] = useState('tomato');
+  const [selectedCrop, setSelectedCrop] = useState('chili');
   const [quantityKg, setQuantityKg] = useState('400');
   const [imageUri, setImageUri] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -62,10 +62,14 @@ export default function GradingScreen() {
   const [error, setError] = useState('');
 
   const CROPS_LIST = [
+    { id: 'chili', labelBn: 'কাঁচামরিচ', labelEn: 'Chili', icon: 'flame-outline' },
+    { id: 'cucumber', labelBn: 'শসা', labelEn: 'Cucumber', icon: 'leaf-outline' },
+    { id: 'garlic', labelBn: 'রসুন', labelEn: 'Garlic', icon: 'ellipse-outline' },
+    { id: 'sweet_pumpkin', labelBn: 'মিষ্টি কুমড়া', labelEn: 'Pumpkin', icon: 'sunny-outline' },
+    { id: 'chickpea', labelBn: 'ছোলা', labelEn: 'Chickpea', icon: 'apps-outline' },
     { id: 'tomato', labelBn: 'টমেটো', labelEn: 'Tomato', icon: 'nutrition-outline' },
     { id: 'potato', labelBn: 'আলু', labelEn: 'Potato', icon: 'cube-outline' },
     { id: 'onion', labelBn: 'পেঁয়াজ', labelEn: 'Onion', icon: 'leaf-outline' },
-    { id: 'chili', labelBn: 'কাঁচামরিচ', labelEn: 'Chili', icon: 'flame-outline' },
     { id: 'brinjal', labelBn: 'বেগুন', labelEn: 'Eggplant', icon: 'color-filter-outline' },
   ];
 
@@ -480,19 +484,20 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 12,
   },
-  btnText: { color: '#06121E', fontSize: 13.5, fontWeight: '700' },
+  btnText: { color: '#06121E', fontSize: 13.5, fontWeight: '700', flexShrink: 1 },
   outlineBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
     paddingVertical: 11,
+    paddingHorizontal: 10,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
   },
-  outlineText: { color: COLORS.textPrimary, fontSize: 13.5, fontWeight: '600' },
+  outlineText: { color: COLORS.textPrimary, fontSize: 13.5, fontWeight: '600', flexShrink: 1 },
   imagePreviewWrapper: {
     height: 210,
     borderRadius: 12,
@@ -548,9 +553,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.borderLight,
   },
-  metricItem: { flex: 1, alignItems: 'center' },
-  metricLabel: { fontSize: 11, color: COLORS.textMuted },
-  metricVal: { fontSize: 14, fontWeight: '800', color: COLORS.textPrimary, marginTop: 4 },
+  metricItem: { flex: 1, minWidth: 0, alignItems: 'center', paddingHorizontal: 4 },
+  metricLabel: { fontSize: 11, color: COLORS.textMuted, textAlign: 'center' },
+  metricVal: { fontSize: 14, fontWeight: '800', color: COLORS.textPrimary, marginTop: 4, textAlign: 'center' },
   metricDivider: { width: 1, backgroundColor: COLORS.borderLight },
   passportCard: { borderColor: COLORS.borderGlow },
   passportHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 14 },

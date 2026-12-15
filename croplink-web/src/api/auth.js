@@ -129,9 +129,9 @@ export function logout() {
 }
 
 export const webApi = {
-  getTodayPrices: (market = '', lang = 'en') =>
+  getTodayPrices: (market = 'National', lang = 'en') =>
     apiRequest(`/prices/today${market ? `?market=${encodeURIComponent(market)}` : ''}`, { lang }),
-  getForecast: (crop, market = 'Dhaka', lang = 'en') =>
+  getForecast: (crop, market = 'National', lang = 'en') =>
     apiRequest(`/forecast?crop=${encodeURIComponent(crop)}&market=${encodeURIComponent(market)}`, { lang }),
   getWeather: (district = 'Dhaka', lang = 'en') =>
     apiRequest(`/weather?district=${encodeURIComponent(district)}`, { lang }),
@@ -143,7 +143,7 @@ export const webApi = {
     apiRequest('/dashboard/admin', { lang }),
   decide: (payload, lang = 'en') =>
     apiRequest('/decision/net-profit', { method: 'POST', body: payload, lang }),
-  askAssistant: (text, market = 'Dhaka', lang = 'en') =>
+  askAssistant: (text, market = 'National', lang = 'en') =>
     apiRequest('/assistant/chat', { method: 'POST', body: { text, message: text, market }, lang }),
   getLots: (lang = 'en') => apiRequest('/lots', { lang }),
   createLot: (payload, lang = 'en') => apiRequest('/lots', { method: 'POST', body: payload, lang }),

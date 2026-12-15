@@ -16,13 +16,13 @@ import Card from '../components/Card';
 import Badge from '../components/Badge';
 import api from '../api/agrisphereApi';
 
-const CROPS = ['tomato', 'potato', 'onion', 'brinjal', 'chili', 'cabbage', 'rice'];
-const MARKETS = ['Dhaka', 'Chattogram', 'Rajshahi', 'Bogura', 'Khulna'];
+const CROPS = ['chili', 'chickpea', 'cucumber', 'garlic', 'sweet_pumpkin', 'tomato', 'potato', 'onion', 'brinjal', 'cabbage', 'rice'];
+const MARKETS = ['National', 'Dhaka', 'Chattogram', 'Rajshahi', 'Bogura', 'Khulna'];
 
 export default function MarketPricesScreen() {
   const { t, lang, user } = useAuth();
-  const [selectedCrop, setSelectedCrop] = useState('tomato');
-  const [selectedMarket, setSelectedMarket] = useState('Dhaka');
+  const [selectedCrop, setSelectedCrop] = useState('chili');
+  const [selectedMarket, setSelectedMarket] = useState('National');
   const [forecast, setForecast] = useState(null);
   const [todayPrices, setTodayPrices] = useState([]);
   const [radar, setRadar] = useState(null);
@@ -359,6 +359,7 @@ const styles = StyleSheet.create({
   forecastBoxesRow: { flexDirection: 'row', gap: 10, marginBottom: 12 },
   forecastBox: {
     flex: 1,
+    minWidth: 0,
     backgroundColor: 'rgba(0, 0, 0, 0.35)',
     borderRadius: 12,
     padding: 12,
@@ -383,15 +384,15 @@ const styles = StyleSheet.create({
   watchBtnText: { color: COLORS.cyan, fontSize: 12.5, fontWeight: '700' },
   radarTitle: { fontSize: 14, fontWeight: '800', color: COLORS.textPrimary, marginBottom: 12 },
   radarRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  radarCol: { flex: 1, alignItems: 'center', gap: 4 },
+  radarCol: { flex: 1, minWidth: 0, alignItems: 'center', gap: 4 },
   radarLabel: { fontSize: 10.5, color: COLORS.textMuted, textAlign: 'center' },
   radarVal: { fontSize: 14, fontWeight: '800', color: COLORS.textPrimary },
-  priceItem: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 10 },
+  priceItem: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 10, gap: 8 },
   priceItemBorder: { borderBottomWidth: 1, borderBottomColor: COLORS.borderLight },
-  cropInfoCol: {},
+  cropInfoCol: { flex: 1, minWidth: 0 },
   cropTitleText: { fontSize: 14, fontWeight: '700', color: COLORS.textPrimary },
   cropSubText: { fontSize: 11, color: COLORS.textMuted },
-  rateCol: { alignItems: 'flex-end' },
+  rateCol: { alignItems: 'flex-end', flexShrink: 0 },
   rateVal: { fontSize: 14, fontWeight: '700', color: COLORS.cyan },
   changeVal: { fontSize: 11, fontWeight: '600' },
 });

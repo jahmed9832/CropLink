@@ -37,8 +37,8 @@ export default function AssistantScreen() {
   const [inputMessage, setInputMessage] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
 
-  const CROPS = ['tomato', 'potato', 'onion', 'brinjal', 'chili', 'cabbage', 'rice'];
-  const [negCrop, setNegCrop] = useState('tomato');
+  const CROPS = ['chili', 'chickpea', 'cucumber', 'garlic', 'sweet_pumpkin', 'tomato', 'potato', 'onion', 'brinjal', 'cabbage', 'rice'];
+  const [negCrop, setNegCrop] = useState('chili');
   const [negQty, setNegQty] = useState('500');
   const [prodCost, setProdCost] = useState('45');
   const [buyerOffer, setBuyerOffer] = useState('50');
@@ -96,7 +96,7 @@ export default function AssistantScreen() {
     setChatLoading(true);
 
     try {
-      const res = await api.askAssistant(userMsg);
+      const res = await api.askAssistant(userMsg, { market: 'National' });
       const reply = res.reply || res.message || (lang === 'bn' ? 'তথ্য পাওয়া গেছে।' : 'Response received.');
       setMessages((prev) => {
         const next = [...prev, { sender: 'bot', text: reply }];
@@ -136,6 +136,7 @@ export default function AssistantScreen() {
     try {
       const res = await api.draftCounterOffer({
         crop: negCrop,
+        market: 'National',
         quantity_kg: qtyNum,
         production_cost_per_kg: costNum,
         offers: [{ price_per_kg: offerNum }],
@@ -160,7 +161,8 @@ export default function AssistantScreen() {
 
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 20}
       style={styles.container}
     >
       <View style={styles.topContent}>
@@ -257,10 +259,10 @@ export default function AssistantScreen() {
             <View style={styles.quickChipsBox}>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quickChipsContent}>
                 {[
-                  lang === 'bn' ? 'আলুর দাম কেমন থাকবে?' : 'Potato price outlook?',
-                  'Alu koto kore bikri korbo?',
+                  lang === 'bn' ? 'কাঁচামরিচের দাম কেমন থাকবে?' : 'Green chili price outlook?',
+                  'Cholar dam kemon thakbe?',
                   lang === 'bn' ? 'টমেটোর পাতায় হলুদ দাগ কেন?' : 'Yellow spots on tomato?',
-                  lang === 'bn' ? '৫০০ কেজি ফসল এখন বেচব না অপেক্ষা করব?' : 'Sell now or wait 7d?',
+                  lang === 'bn' ? '৫০০ কেজি রসুন এখন বেচব না অপেক্ষা করব?' : 'Sell 500kg garlic now or wait?',
                 ].map((txt, i) => (
                   <TouchableOpacity
                     key={i}

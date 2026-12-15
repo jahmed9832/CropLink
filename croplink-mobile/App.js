@@ -7,7 +7,7 @@ import {
   TouchableOpacity,
   useWindowDimensions,
 } from 'react-native';
-import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaProvider, initialWindowMetrics, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { COLORS } from './src/constants/theme';
@@ -109,7 +109,7 @@ function MainApp() {
 
   return (
     <View style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={COLORS.bgDark} translucent={false} />
+      <StatusBar barStyle="light-content" backgroundColor={COLORS.bgDark} />
       <Header
         title={getScreenTitle()}
         showBack={currentTab !== 'dashboard'}
@@ -118,11 +118,11 @@ function MainApp() {
 
       <View style={styles.screenContainer}>{renderScreen()}</View>
 
-      {/* Bottom Navigation Bar with full Android & iOS bottom inset clearance */}
+      {/* Bottom Navigation Bar with full clearance above Android & iOS system navigation bar */}
       <View
         style={[
           styles.bottomNav,
-          { paddingBottom: Math.max(insets.bottom, 10) + 4 },
+          { paddingBottom: Math.max(insets.bottom, 14) + 6 },
         ]}
       >
         {navItems.map((item) => {
@@ -136,18 +136,19 @@ function MainApp() {
             >
               <Ionicons
                 name={isActive ? item.activeIcon : item.icon}
-                size={compact ? 19 : 21}
+                size={compact ? 18 : 20}
                 color={isActive ? COLORS.cyan : COLORS.textMuted}
               />
               <Text
                 style={[
                   styles.navLabel,
-                  compact && { fontSize: 9.5 },
+                  compact && { fontSize: 9 },
                   isActive && styles.navLabelActive,
                 ]}
                 numberOfLines={1}
                 adjustsFontSizeToFit
-                minimumFontScale={0.75}
+                minimumFontScale={0.7}
+                ellipsizeMode="tail"
               >
                 {item.label}
               </Text>
@@ -162,7 +163,7 @@ function MainApp() {
 
 export default function App() {
   return (
-    <SafeAreaProvider>
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <AuthProvider>
         <MainApp />
       </AuthProvider>
@@ -177,6 +178,7 @@ const styles = StyleSheet.create({
   },
   screenContainer: {
     flex: 1,
+    minHeight: 0,
   },
   bottomNav: {
     flexDirection: 'row',
@@ -185,12 +187,14 @@ const styles = StyleSheet.create({
     borderTopColor: COLORS.borderLight,
     paddingTop: 10,
     paddingHorizontal: 4,
+    minHeight: 60,
     justifyContent: 'space-around',
     alignItems: 'center',
   },
   navTab: {
     flex: 1,
     minWidth: 0,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 4,

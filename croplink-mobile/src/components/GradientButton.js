@@ -31,7 +31,14 @@ export default function GradientButton({
         ) : (
           <>
             {icon && <>{icon}</>}
-            <Text style={[styles.text, textStyle]}>{title}</Text>
+            <Text
+              style={[styles.text, textStyle]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+            >
+              {title}
+            </Text>
           </>
         )}
       </LinearGradient>
@@ -51,7 +58,7 @@ const styles = StyleSheet.create({
   },
   gradient: {
     paddingVertical: 13,
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
@@ -62,6 +69,8 @@ const styles = StyleSheet.create({
     fontSize: 14.5,
     fontWeight: '700',
     letterSpacing: 0.2,
+    flexShrink: 1,
+    textAlign: 'center',
   },
   disabled: {
     opacity: 0.5,

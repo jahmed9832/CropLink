@@ -9,6 +9,8 @@ import {
   Modal,
   TextInput,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
   useWindowDimensions,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -21,7 +23,7 @@ import Badge from '../components/Badge';
 import GradientButton from '../components/GradientButton';
 import api from '../api/agrisphereApi';
 
-const CROPS = ['tomato', 'potato', 'onion', 'brinjal', 'chili', 'cabbage', 'rice'];
+const CROPS = ['chili', 'chickpea', 'cucumber', 'garlic', 'sweet_pumpkin', 'tomato', 'potato', 'onion', 'brinjal', 'cabbage', 'rice'];
 const GRADES = ['A', 'B', 'C'];
 
 export default function DashboardScreen({ onNavigate }) {
@@ -35,7 +37,7 @@ export default function DashboardScreen({ onNavigate }) {
 
   // Quick Post Modal (Lot for Farmer / Demand for Buyer)
   const [modalVisible, setModalVisible] = useState(false);
-  const [formCrop, setFormCrop] = useState('tomato');
+  const [formCrop, setFormCrop] = useState('chili');
   const [formQty, setFormQty] = useState('500');
   const [formGrade, setFormGrade] = useState('A');
   const [formPrice, setFormPrice] = useState('85');
@@ -368,8 +370,12 @@ export default function DashboardScreen({ onNavigate }) {
 
       {/* Quick Post Lot / Demand Modal */}
       <Modal visible={modalVisible} transparent animationType="slide" onRequestClose={() => setModalVisible(false)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, 20) + 8 }]}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+        >
+          <View style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, 20) + 8, maxHeight: '88%' }]}>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
                 {isBuyer
@@ -443,8 +449,9 @@ export default function DashboardScreen({ onNavigate }) {
               onPress={handleQuickPost}
               loading={submitting}
             />
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </ScrollView>
   );
@@ -491,6 +498,8 @@ const styles = StyleSheet.create({
   },
   statBox: {
     flex: 1,
+    minWidth: 0,
+    paddingHorizontal: 4,
     alignItems: 'center',
   },
   statNum: {
@@ -502,6 +511,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: COLORS.textMuted,
     marginTop: 2,
+    textAlign: 'center',
   },
   statDivider: {
     width: 1,
@@ -580,6 +590,7 @@ const styles = StyleSheet.create({
   miniBadge: {
     paddingHorizontal: 6,
     paddingVertical: 2,
+    maxWidth: '62%',
   },
   actionTitle: {
     fontSize: 13.5,

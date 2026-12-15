@@ -20,8 +20,20 @@ import { ROUTES } from '../config.js';
 import Logo from '../components/Logo.jsx';
 import { getSession, logout, wakeServer, webApi } from '../api/auth.js';
 
-const CROPS = ['tomato', 'potato', 'onion', 'brinjal', 'chili', 'cabbage', 'rice'];
-const MARKETS = ['Dhaka', 'Chattogram', 'Rajshahi', 'Bogura', 'Khulna'];
+const CROPS = [
+  'chili',
+  'chickpea',
+  'cucumber',
+  'garlic',
+  'sweet_pumpkin',
+  'tomato',
+  'potato',
+  'onion',
+  'brinjal',
+  'cabbage',
+  'rice',
+];
+const MARKETS = ['National', 'Dhaka', 'Chattogram', 'Rajshahi', 'Bogura', 'Khulna'];
 const GRADES = ['A', 'B', 'C'];
 
 export default function DashboardPage() {
@@ -33,22 +45,22 @@ export default function DashboardPage() {
   const [err, setErr] = useState('');
 
   // Overview state
-  const [overviewMarket, setOverviewMarket] = useState('Dhaka');
+  const [overviewMarket, setOverviewMarket] = useState('National');
   const [prices, setPrices] = useState([]);
   const [weather, setWeather] = useState(null);
   const [roleDash, setRoleDash] = useState(null);
 
   // Decision state
-  const [decCrop, setDecCrop] = useState('tomato');
+  const [decCrop, setDecCrop] = useState('chili');
   const [decQty, setDecQty] = useState('500');
   const [decGrade, setDecGrade] = useState('A');
-  const [decMarket, setDecMarket] = useState('Dhaka');
+  const [decMarket, setDecMarket] = useState('National');
   const [decResult, setDecResult] = useState(null);
   const [decLoading, setDecLoading] = useState(false);
 
   // Forecast state
-  const [fcCrop, setFcCrop] = useState('tomato');
-  const [fcMarket, setFcMarket] = useState('Dhaka');
+  const [fcCrop, setFcCrop] = useState('chili');
+  const [fcMarket, setFcMarket] = useState('National');
   const [forecast, setForecast] = useState(null);
   const [fcErr, setFcErr] = useState('');
 
@@ -71,7 +83,7 @@ export default function DashboardPage() {
   const [demands, setDemands] = useState([]);
   const [orders, setOrders] = useState([]);
   const [poolPlan, setPoolPlan] = useState(null);
-  const [postCrop, setPostCrop] = useState('tomato');
+  const [postCrop, setPostCrop] = useState('chili');
   const [postQty, setPostQty] = useState('400');
   const [postGrade, setPostGrade] = useState('A');
   const [postPrice, setPostPrice] = useState('90');

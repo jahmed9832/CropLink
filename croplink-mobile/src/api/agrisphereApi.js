@@ -226,16 +226,16 @@ class AgriSphereApi {
   }
 
   // Prices & Forecast & Demand Radar
-  getTodayPrices(market = '') {
+  getTodayPrices(market = 'National') {
     const query = market ? `?market=${encodeURIComponent(market)}` : '';
     return this.request(`/prices/today${query}`);
   }
 
-  getPriceHistory(crop, market = 'Dhaka', days = 30) {
+  getPriceHistory(crop, market = 'National', days = 30) {
     return this.request(`/prices/history?crop=${encodeURIComponent(crop)}&market=${encodeURIComponent(market)}&days=${days}`);
   }
 
-  getForecast(crop, market = 'Dhaka') {
+  getForecast(crop, market = 'National') {
     return this.request(`/forecast?crop=${encodeURIComponent(crop)}&market=${encodeURIComponent(market)}`);
   }
 
@@ -409,7 +409,7 @@ class AgriSphereApi {
       body: JSON.stringify({
         text: message,
         message,
-        market: context.market || 'Dhaka',
+        market: context.market || 'National',
         ...context,
       }),
     });

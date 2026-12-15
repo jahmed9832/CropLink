@@ -17,16 +17,16 @@ import Badge from '../components/Badge';
 import GradientButton from '../components/GradientButton';
 import api from '../api/agrisphereApi';
 
-const CROPS = ['tomato', 'potato', 'onion', 'brinjal', 'chili', 'cabbage', 'rice'];
-const MARKETS = ['Dhaka', 'Chattogram', 'Rajshahi', 'Bogura', 'Khulna'];
+const CROPS = ['chili', 'chickpea', 'cucumber', 'garlic', 'sweet_pumpkin', 'tomato', 'potato', 'onion', 'brinjal', 'cabbage', 'rice'];
+const MARKETS = ['National', 'Dhaka', 'Chattogram', 'Rajshahi', 'Bogura', 'Khulna'];
 const GRADES = ['A', 'B', 'C'];
 
 export default function DecisionScreen() {
   const { t, lang } = useAuth();
-  const [crop, setCrop] = useState('tomato');
+  const [crop, setCrop] = useState('chili');
   const [quantity, setQuantity] = useState('500');
   const [grade, setGrade] = useState('A');
-  const [market, setMarket] = useState('Dhaka');
+  const [market, setMarket] = useState('National');
 
   // Advanced cost overrides (Proposal feature: farmer can correct inputs)
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -369,6 +369,7 @@ const styles = StyleSheet.create({
   },
   halfCol: {
     flex: 1,
+    minWidth: 0,
   },
   input: {
     backgroundColor: COLORS.bgInput,
@@ -526,6 +527,7 @@ const styles = StyleSheet.create({
   },
   rangeCol: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'center',
     paddingHorizontal: 2,
   },

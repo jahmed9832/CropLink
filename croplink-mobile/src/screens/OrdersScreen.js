@@ -10,6 +10,8 @@ import {
   RefreshControl,
   TextInput,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -328,8 +330,12 @@ export default function OrdersScreen() {
 
       {/* Record Delivery Modal */}
       <Modal visible={Boolean(deliveryOrder)} transparent animationType="slide" onRequestClose={() => setDeliveryOrder(null)}>
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+        >
           <View style={[styles.modalContent, { paddingBottom: Math.max(insets.bottom, 20) + 8 }]}>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>🚚 {t.recordDelivery}</Text>
               <TouchableOpacity onPress={() => setDeliveryOrder(null)} style={styles.closeBtn}>
@@ -383,8 +389,9 @@ export default function OrdersScreen() {
               loading={submittingDelivery}
               style={{ marginTop: 12 }}
             />
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </ScrollView>
   );
@@ -409,7 +416,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     marginBottom: 12,
   },
-  specBox: { flex: 1, alignItems: 'center' },
+  specBox: { flex: 1, minWidth: 0, alignItems: 'center', paddingHorizontal: 2 },
   specLabel: { fontSize: 10, color: COLORS.textMuted, textTransform: 'uppercase' },
   specVal: { fontSize: 13, fontWeight: '700', color: COLORS.textPrimary, marginTop: 2 },
   orderBottom: {
@@ -452,6 +459,7 @@ const styles = StyleSheet.create({
   compareRow: { flexDirection: 'row', gap: 10, marginBottom: 14 },
   compareCol: {
     flex: 1,
+    minWidth: 0,
     backgroundColor: 'rgba(0, 0, 0, 0.4)',
     borderRadius: 12,
     padding: 12,

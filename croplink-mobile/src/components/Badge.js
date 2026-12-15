@@ -27,7 +27,9 @@ export default function Badge({ label, variant = 'cyan', style, textStyle, showD
   return (
     <View style={[styles.badge, { backgroundColor: c.bg, borderColor: c.border }, style]}>
       {showDot && <View style={[styles.dot, { backgroundColor: c.dot }]} />}
-      <Text style={[styles.text, { color: c.text }, textStyle]}>{label}</Text>
+      <Text style={[styles.text, { color: c.text }, textStyle]} numberOfLines={1} ellipsizeMode="tail">
+        {label}
+      </Text>
     </View>
   );
 }
@@ -41,16 +43,20 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     borderWidth: 1,
     alignSelf: 'flex-start',
+    maxWidth: '100%',
+    flexShrink: 1,
     gap: 5,
   },
   dot: {
     width: 6,
     height: 6,
     borderRadius: 3,
+    flexShrink: 0,
   },
   text: {
     fontSize: 11.5,
     fontWeight: '700',
     letterSpacing: 0.3,
+    flexShrink: 1,
   },
 });

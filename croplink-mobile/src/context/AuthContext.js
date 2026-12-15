@@ -1,8 +1,10 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { AppState } from 'react-native';
 import api from '../api/agrisphereApi';
 import { TRANSLATIONS } from '../constants/translations';
 
 const AuthContext = createContext(null);
+const MIN_SPLASH_MS = 1100;
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
@@ -13,6 +15,7 @@ export const AuthProvider = ({ children }) => {
   const [serverUrl, setServerUrl] = useState(api.baseUrl);
 
   const runBootSequence = useCallback(async (force = false) => {
+    const startMs = Date.now();
     setBootStatus('waking');
     setServerStatus('waking');
     const ok = await api.wakeUpServer((st) => {
@@ -24,9 +27,10 @@ export const AuthProvider = ({ children }) => {
 
     if (ok) {
       setBootStatus('ready');
+      const remaining = Math.max(450, MIN_SPLASH_MS - (Date.now() - startMs));
       setTimeout(() => {
         setBooting(false);
-      }, 450);
+      }, remaining);
     }
     return ok;
   }, []);
@@ -45,7 +49,7 @@ export const AuthProvider = ({ children }) => {
         setUser(savedUser);
       }
 
-      // Hold the branded logo splash screen while waking up Render backend
+      // Hold the branded logo splash screen while verifying/waking backend
       await runBootSequence(false);
     }
 
@@ -54,6 +58,15 @@ export const AuthProvider = ({ children }) => {
       mounted = false;
     };
   }, [runBootSequence]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        api.wakeUpServer(setServerStatus, { force: true });
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   const toggleLanguage = () => {
     const newLang = lang === 'bn' ? 'en' : 'bn';
