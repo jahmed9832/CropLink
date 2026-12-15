@@ -33,10 +33,13 @@ def get_lang():
 CROP_NAMES = {
     "tomato": {"bn": "টমেটো", "en": "Tomato"}, "potato": {"bn": "আলু", "en": "Potato"},
     "onion": {"bn": "পেঁয়াজ", "en": "Onion"}, "brinjal": {"bn": "বেগুন", "en": "Brinjal"},
-    "chili": {"bn": "মরিচ", "en": "Chili"}, "cabbage": {"bn": "বাঁধাকপি", "en": "Cabbage"},
+    "chili": {"bn": "কাঁচামরিচ", "en": "Green Chilli"}, "cabbage": {"bn": "বাঁধাকপি", "en": "Cabbage"},
     "rice": {"bn": "ধান/চাল", "en": "Rice"},
+    "chickpea": {"bn": "ছোলা", "en": "Chickpea"}, "cucumber": {"bn": "শসা", "en": "Cucumber"},
+    "garlic": {"bn": "রসুন", "en": "Garlic"}, "sweet_pumpkin": {"bn": "মিষ্টি কুমড়া", "en": "Sweet Pumpkin"},
 }
 MARKET_NAMES = {
+    "National": {"bn": "জাতীয় (বাংলাদেশ)", "en": "National (Bangladesh)"},
     "Dhaka": {"bn": "ঢাকা", "en": "Dhaka"}, "Chattogram": {"bn": "চট্টগ্রাম", "en": "Chattogram"},
     "Rajshahi": {"bn": "রাজশাহী", "en": "Rajshahi"}, "Bogura": {"bn": "বগুড়া", "en": "Bogura"},
     "Khulna": {"bn": "খুলনা", "en": "Khulna"},
@@ -82,17 +85,11 @@ C = {
     "dec.disclaimer": {"bn": "এটি একটি অনুমান, নিশ্চিত আয় নয়। খরচ বা পরিমাণ ঠিক করে আবার হিসাব করুন।",
                        "en": "This is an estimate, not guaranteed income. Adjust costs or quantity and recalculate."},
     # ---- forecast / weather / grading
-    "dec.price_required": {"bn": "দাম পাওয়া যায়নি। অনুগ্রহ করে বর্তমান দাম (টাকা/কেজি) লিখুন।", "en": "No price available. Please enter the current price (BDT/kg)."},
-    "dec.no_forecast": {"bn": "দামের পূর্বাভাস এখন পাওয়া যাচ্ছে না, তাই শুধু এখন বিক্রি ও ক্রেতার অফার ধরে হিসাব করা হয়েছে।", "en": "Price forecast is unavailable, so only selling now and buyer offers were compared."},
     "fc.note": {"bn": "এটি পূর্বাভাস, নিশ্চিত দাম নয়। সীমা (সর্বনিম্ন থেকে সর্বোচ্চ) দেখে সিদ্ধান্ত নিন।",
                 "en": "This is a forecast, not a confirmed price. Decide using the range (low to high)."},
     "fc.short": {"bn": "কমপক্ষে {n} দিনের দামের তথ্য লাগবে।", "en": "At least {n} days of price data are needed."},
     "wx.default": {"bn": "আবহাওয়ার তথ্য পাওয়া যায়নি, তাই ডিফল্ট ৩০° সেলসিয়াস ধরা হয়েছে।",
                    "en": "Weather data is unavailable; assuming the default 30°C."},
-    "grade.wrong_crop": {"bn": "ছবিতে {sel} শনাক্ত করা যায়নি, তাই গ্রেড দেওয়া হয়নি। শুধু টমেটো, আলু বা বেগুনের পরিষ্কার ছবি দিন।", "en": "No {sel} was detected in the photo, so no grade was given. Please upload a clear photo of tomato, potato or brinjal."},
-    "grade.crop_mismatch": {"bn": "আপনি {sel} নির্বাচন করেছেন, কিন্তু ছবিটি {det}-এর মতো মনে হচ্ছে। তাই গ্রেড দেওয়া হয়নি। সঠিক ফসল নির্বাচন করে আবার ছবি দিন।", "en": "You selected {sel}, but the photo looks like {det}, so no grade was given. Select the correct crop and try again."},
-    "grade.unknown_any": {"bn": "ছবিটি চেনা যায়নি। এই সিস্টেম এখন শুধু আলু, টমেটো ও বেগুন চিনতে পারে। এই তিনটির যেকোনো একটির পরিষ্কার ছবি দিন।", "en": "Could not recognise the photo. The system currently recognises only potato, tomato and brinjal. Please upload a clear photo of one of these."},
-    "grade.note_crop": {"bn": "এআই গ্রেড (বেটা): ছোট ডেটাসেটে প্রশিক্ষিত। B মানে A ও C-এর মাঝামাঝি। বিক্রির আগে নিজে যাচাই করুন।", "en": "AI grade (beta), trained on a small dataset. B means between A and C. Please confirm before selling."},
     "grade.note": {"bn": "এটি প্রস্তাবিত গ্রেড, চূড়ান্ত নয়। আস্থা কম হলে হাতে-কলমে যাচাই করুন।",
                    "en": "This is a suggested grade, not final. If confidence is low, check it manually."},
     "grade.small": {"bn": "ছবিতে ফসল খুব ছোট বা দেখা যাচ্ছে না, কাছ থেকে ছবি তুলুন।",
