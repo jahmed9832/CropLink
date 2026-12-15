@@ -197,6 +197,20 @@ class AgriSphereApi {
     return this._hydrateUser(data);
   }
 
+  forgotPassword(phone) {
+    return this.request('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ phone }),
+    });
+  }
+
+  resetPassword({ phone, otp, new_password }) {
+    return this.request('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ phone, otp, new_password }),
+    });
+  }
+
   async logout() {
     this.token = null;
     await AsyncStorage.removeItem(TOKEN_KEY);

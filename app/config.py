@@ -21,6 +21,10 @@ class Settings:
     VISION_MODEL: str = _env("VISION_MODEL", "")          # empty = provider default
     VISION_ENABLED: str = _env("VISION_ENABLED", "true")  # "false" forces the local model
     GEMINI_MODEL: str = _env("GEMINI_MODEL", "gemini-2.5-flash")
+    BULKSMSBD_API_KEY: str = _env("BULKSMSBD_API_KEY", "")
+    BULKSMSBD_SENDER_ID: str = _env("BULKSMSBD_SENDER_ID", "")
+    BULKSMSBD_URL: str = _env("BULKSMSBD_URL", "https://bulksmsbd.net/api/smsapi")
+    OTP_TTL_SECONDS: int = int(_env("OTP_TTL_SECONDS", "300") or "300")
     ADMIN_PHONE: str = _env("ADMIN_PHONE", "")
     ADMIN_PASSWORD: str = _env("ADMIN_PASSWORD", "")
     SEED_DEMO: bool = _env("SEED_DEMO", "false").lower() == "true"

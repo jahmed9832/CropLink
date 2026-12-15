@@ -17,7 +17,7 @@ import { COLORS } from '../constants/theme';
 import GradientButton from '../components/GradientButton';
 import Card from '../components/Card';
 import CropLinkLogo from '../components/CropLinkLogo';
-import { LOCAL_SERVER_URL, RENDER_SERVER_URL } from '../api/agrisphereApi';
+import { LOCAL_SERVER_URL, RENDER_SERVER_URL, api } from '../api/agrisphereApi';
 import { Alert } from 'react-native';
 
 const DISTRICTS = ['Dhaka', 'Gazipur', 'Bogura', 'Chattogram', 'Rajshahi', 'Khulna', 'Rangpur', 'Mymensingh', 'Dinajpur'];
@@ -33,9 +33,57 @@ export default function LoginScreen() {
   const [district, setDistrict] = useState('Gazipur');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [forgotStep, setForgotStep] = useState(null); // null | 'phone' | 'otp'
+  const [otp, setOtp] = useState('');
+  const [newPassword, setNewPassword] = useState('');
 
   const handleSubmit = async () => {
     setError('');
+    setNotice('');
+    if (forgotStep === 'phone') {
+      if (!phone.trim()) {
+        setError(lang === 'bn' ? 'ফোন নম্বর দিন' : 'Please enter your phone number');
+        return;
+      }
+      setLoading(true);
+      try {
+        const res = await api.forgotPassword(phone.trim());
+        setNotice(res?.message || (lang === 'bn' ? 'SMS-এ OTP কোড পাঠানো হয়েছে।' : 'OTP sent via SMS.'));
+        setForgotStep('otp');
+      } catch (err) {
+        setError(err.message || (lang === 'bn' ? 'OTP পাঠানো যায়নি।' : 'Failed to send OTP.'));
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    if (forgotStep === 'otp') {
+      if (!phone.trim() || !otp.trim() || newPassword.length < 6) {
+        setError(lang === 'bn' ? 'ফোন, OTP এবং কমপক্ষে ৬ অক্ষরের নতুন পাসওয়ার্ড দিন' : 'Enter phone, OTP, and a new password (min 6 chars)');
+        return;
+      }
+      setLoading(true);
+      try {
+        const res = await api.resetPassword({
+          phone: phone.trim(),
+          otp: otp.trim(),
+          new_password: newPassword,
+        });
+        setNotice(res?.message || (lang === 'bn' ? 'পাসওয়ার্ড পরিবর্তন হয়েছে। এখন লগইন করুন।' : 'Password updated. Please log in.'));
+        setForgotStep(null);
+        setOtp('');
+        setNewPassword('');
+        setPassword('');
+      } catch (err) {
+        setError(err.message || (lang === 'bn' ? 'পাসওয়ার্ড রিসেট করা যায়নি।' : 'Password reset failed.'));
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     if (!phone || !password) {
       setError(lang === 'bn' ? 'ফোন নম্বর ও পাসওয়ার্ড দিন' : 'Please enter phone and password');
       return;
@@ -143,20 +191,42 @@ export default function LoginScreen() {
         {/* Auth Box */}
         <Card glow style={styles.authCard}>
           {/* Tab Switcher */}
-          <View style={styles.tabRow}>
-            <TouchableOpacity
-              onPress={() => { setIsRegister(false); setError(''); }}
-              style={[styles.tabBtn, !isRegister && styles.tabBtnActive]}
-            >
-              <Text style={[styles.tabText, !isRegister && styles.tabTextActive]}>{t.login}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => { setIsRegister(true); setError(''); }}
-              style={[styles.tabBtn, isRegister && styles.tabBtnActive]}
-            >
-              <Text style={[styles.tabText, isRegister && styles.tabTextActive]}>{t.register}</Text>
-            </TouchableOpacity>
-          </View>
+          {!forgotStep && (
+            <View style={styles.tabRow}>
+              <TouchableOpacity
+                onPress={() => { setIsRegister(false); setError(''); setNotice(''); }}
+                style={[styles.tabBtn, !isRegister && styles.tabBtnActive]}
+              >
+                <Text style={[styles.tabText, !isRegister && styles.tabTextActive]}>{t.login}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => { setIsRegister(true); setError(''); setNotice(''); }}
+                style={[styles.tabBtn, isRegister && styles.tabBtnActive]}
+              >
+                <Text style={[styles.tabText, isRegister && styles.tabTextActive]}>{t.register}</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {forgotStep && (
+            <View style={styles.forgotHeader}>
+              <Text style={styles.forgotTitle}>
+                {lang === 'bn' ? 'পাসওয়ার্ড রিসেট (SMS OTP)' : 'Reset Password (SMS OTP)'}
+              </Text>
+              <Text style={styles.forgotSub}>
+                {forgotStep === 'phone'
+                  ? (lang === 'bn' ? 'আপনার রেজিস্টার্ড ফোন নম্বর দিন, SMS-এ ৬ সংখ্যার OTP যাবে।' : 'Enter your registered phone number to receive a 6-digit SMS OTP.')
+                  : (lang === 'bn' ? 'SMS-এ পাওয়া OTP এবং নতুন পাসওয়ার্ড দিন।' : 'Enter the SMS OTP and your new password.')}
+              </Text>
+            </View>
+          )}
+
+          {notice ? (
+            <View style={styles.noticeBox}>
+              <Ionicons name="checkmark-circle" size={16} color={COLORS.neonGreen} />
+              <Text style={styles.noticeText}>{notice}</Text>
+            </View>
+          ) : null}
 
           {error ? (
             <View style={styles.errorBox}>
@@ -165,7 +235,7 @@ export default function LoginScreen() {
             </View>
           ) : null}
 
-          {isRegister && (
+          {isRegister && !forgotStep && (
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>{lang === 'bn' ? 'আপনার নাম' : 'Full Name'}</Text>
               <TextInput
@@ -190,19 +260,49 @@ export default function LoginScreen() {
             />
           </View>
 
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>{t.password}</Text>
-            <TextInput
-              style={styles.input}
-              placeholder={t.passwordPlaceholder}
-              placeholderTextColor={COLORS.textMuted}
-              secureTextEntry
-              value={password}
-              onChangeText={setPassword}
-            />
-          </View>
+          {!forgotStep && (
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>{t.password}</Text>
+              <TextInput
+                style={styles.input}
+                placeholder={t.passwordPlaceholder}
+                placeholderTextColor={COLORS.textMuted}
+                secureTextEntry
+                value={password}
+                onChangeText={setPassword}
+              />
+            </View>
+          )}
 
-          {isRegister && (
+          {forgotStep === 'otp' && (
+            <>
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>{lang === 'bn' ? '৬ সংখ্যার SMS OTP' : '6-Digit SMS OTP'}</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="123456"
+                  placeholderTextColor={COLORS.textMuted}
+                  keyboardType="number-pad"
+                  maxLength={12}
+                  value={otp}
+                  onChangeText={setOtp}
+                />
+              </View>
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>{lang === 'bn' ? 'নতুন পাসওয়ার্ড' : 'New Password'}</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder={lang === 'bn' ? 'কমপক্ষে ৬ অক্ষর' : 'Minimum 6 characters'}
+                  placeholderTextColor={COLORS.textMuted}
+                  secureTextEntry
+                  value={newPassword}
+                  onChangeText={setNewPassword}
+                />
+              </View>
+            </>
+          )}
+
+          {isRegister && !forgotStep && (
             <>
               {/* Role Selector */}
               <View style={styles.inputGroup}>
@@ -268,11 +368,66 @@ export default function LoginScreen() {
           )}
 
           <GradientButton
-            title={loading ? t.loading : isRegister ? t.register : t.login}
+            title={
+              loading
+                ? t.loading
+                : forgotStep === 'phone'
+                ? (lang === 'bn' ? 'OTP কোড পাঠান' : 'Send OTP SMS')
+                : forgotStep === 'otp'
+                ? (lang === 'bn' ? 'নতুন পাসওয়ার্ড সেভ করুন' : 'Save New Password')
+                : isRegister
+                ? t.register
+                : t.login
+            }
             onPress={handleSubmit}
             loading={loading}
             style={styles.submitBtn}
           />
+
+          {!isRegister && (
+            <View style={styles.forgotLinksRow}>
+              <TouchableOpacity
+                onPress={() => {
+                  setError('');
+                  setNotice('');
+                  if (forgotStep) {
+                    setForgotStep(null);
+                  } else {
+                    setForgotStep('phone');
+                  }
+                }}
+              >
+                <Text style={styles.forgotLinkText}>
+                  {forgotStep
+                    ? (lang === 'bn' ? '← লগইনে ফিরে যান' : '← Back to Login')
+                    : (lang === 'bn' ? 'পাসওয়ার্ড ভুলে গেছেন?' : 'Forgot Password?')}
+                </Text>
+              </TouchableOpacity>
+
+              {forgotStep === 'otp' && (
+                <TouchableOpacity
+                  disabled={loading}
+                  onPress={async () => {
+                    setError('');
+                    setNotice('');
+                    setLoading(true);
+                    try {
+                      const res = await api.forgotPassword(phone.trim());
+                      setNotice(res?.message || (lang === 'bn' ? 'আবার OTP পাঠানো হয়েছে।' : 'OTP resent.'));
+                    } catch (err) {
+                      setError(err.message);
+                    } finally {
+                      setLoading(false);
+                    }
+                  }}
+                >
+                  <Text style={styles.forgotLinkText}>
+                    {lang === 'bn' ? 'আবার OTP পাঠান' : 'Resend OTP'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
 
           {/* 1-Click Demo Login for quick testing */}
           <View style={styles.demoSection}>
@@ -529,5 +684,47 @@ const styles = StyleSheet.create({
     color: COLORS.cyan,
     fontSize: 12,
     fontWeight: '600',
+  },
+  forgotHeader: {
+    marginBottom: 14,
+  },
+  forgotTitle: {
+    color: COLORS.textPrimary,
+    fontSize: 16,
+    fontWeight: '800',
+    marginBottom: 4,
+  },
+  forgotSub: {
+    color: COLORS.textSecondary,
+    fontSize: 12.5,
+    lineHeight: 18,
+  },
+  forgotLinksRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: -6,
+    marginBottom: 14,
+  },
+  forgotLinkText: {
+    color: COLORS.cyan,
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  noticeBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(57, 255, 20, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(57, 255, 20, 0.35)',
+    borderRadius: 8,
+    padding: 10,
+    marginBottom: 14,
+  },
+  noticeText: {
+    color: COLORS.neonGreen,
+    fontSize: 12,
+    flex: 1,
   },
 });

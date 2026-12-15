@@ -19,6 +19,8 @@ os.environ["ADMIN_PASSWORD"] = ADMIN_PASSWORD
 os.environ["ENVIRONMENT"] = "development"
 os.environ["GEMINI_API_KEY"] = ""
 os.environ["ANTHROPIC_API_KEY"] = ""
+os.environ["BULKSMSBD_API_KEY"] = ""
+os.environ["BULKSMSBD_SENDER_ID"] = ""
 
 from app.config import settings
 settings.MONGODB_URI = ""
@@ -32,6 +34,8 @@ settings.ADMIN_PASSWORD = ADMIN_PASSWORD
 settings.ENVIRONMENT = "development"
 settings.GEMINI_API_KEY = ""
 settings.ANTHROPIC_API_KEY = ""
+settings.BULKSMSBD_API_KEY = ""
+settings.BULKSMSBD_SENDER_ID = ""
 
 from app.main import app, STATE
 

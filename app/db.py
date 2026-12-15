@@ -117,7 +117,7 @@ class MemoryDB:
 
 class MongoDB:
     kind = "mongodb"
-    COLLECTIONS = ["farmers", "buyers", "lots", "demands", "batches", "orders", "prices", "users", "watches"]
+    COLLECTIONS = ["farmers", "buyers", "lots", "demands", "batches", "orders", "prices", "users", "watches", "password_resets"]
 
     def __init__(self, uri, name):
         from motor.motor_asyncio import AsyncIOMotorClient

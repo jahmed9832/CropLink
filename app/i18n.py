@@ -202,6 +202,17 @@ C = {
     "err.pay_action": {"bn": "action হতে হবে: fund, release, refund বা cancel।", "en": "action must be one of: fund, release, refund, cancel."},
     "err.pay_state": {"bn": "পেমেন্টের অবস্থা '{status}' থাকলে '{action}' করা যায় না।", "en": "Cannot '{action}' while the payment status is '{status}'."},
     "err.offer_price": {"bn": "প্রতিটি অফারে price_per_kg দিতে হবে।", "en": "Every offer needs price_per_kg."},
+    "otp.sms_unconfigured": {"bn": "SMS OTP সার্ভিস এখনো কনফিগার করা হয়নি।", "en": "SMS OTP service is not configured yet."},
+    "otp.account_not_found": {"bn": "এই ফোন নম্বরে কোনো অ্যাকাউন্ট পাওয়া যায়নি।", "en": "No account was found with this phone number."},
+    "otp.cooldown": {"bn": "আবার কোড পাঠাতে অনুগ্রহ করে {sec} সেকেন্ড অপেক্ষা করুন।", "en": "Please wait {sec} seconds before requesting another OTP."},
+    "otp.send_failed": {"bn": "SMS-এ কোড পাঠানো যায়নি: {reason}", "en": "Could not send SMS OTP: {reason}"},
+    "otp.sent": {"bn": "আপনার নম্বরে ৬ সংখ্যার OTP কোড পাঠানো হয়েছে।", "en": "A 6-digit OTP code has been sent to your phone."},
+    "otp.not_found": {"bn": "কোনো সক্রিয় OTP পাওয়া যায়নি, আবার কোড পাঠান।", "en": "No active OTP found. Please request a new code."},
+    "otp.expired": {"bn": "OTP-এর মেয়াদ শেষ হয়ে গেছে, আবার নতুন কোড পাঠান।", "en": "The OTP has expired. Please request a new code."},
+    "otp.too_many_attempts": {"bn": "ভুল OTP অনেকবার দেওয়া হয়েছে, আবার নতুন কোড নিন।", "en": "Too many incorrect OTP attempts. Please request a new code."},
+    "otp.invalid": {"bn": "OTP কোডটি সঠিক নয়।", "en": "Invalid OTP code."},
+    "otp.reset_ok": {"bn": "পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে। এখন নতুন পাসওয়ার্ড দিয়ে লগইন করুন।", "en": "Password updated successfully. You can now log in with your new password."},
+    "otp.current_wrong": {"bn": "বর্তমান পাসওয়ার্ড সঠিক নয়।", "en": "Current password is incorrect."},
 }
 
 ENT = {  # need(doc, what) -er "what"

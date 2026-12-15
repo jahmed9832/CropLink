@@ -130,6 +130,20 @@ export async function register({ name, phone, password, role, district }) {
   return hydrateSession(data);
 }
 
+export function forgotPassword(phone) {
+  return apiRequest('/auth/forgot-password', {
+    method: 'POST',
+    body: { phone },
+  });
+}
+
+export function resetPassword({ phone, otp, new_password }) {
+  return apiRequest('/auth/reset-password', {
+    method: 'POST',
+    body: { phone, otp, new_password },
+  });
+}
+
 export function getSession() {
   try {
     return JSON.parse(localStorage.getItem(KEY) || 'null');

@@ -34,6 +34,10 @@ services:
         value: "true"
       - key: GEMINI_MODEL
         value: gemini-2.5-flash
+      - key: BULKSMSBD_API_KEY
+        sync: false
+      - key: BULKSMSBD_SENDER_ID
+        sync: false
       - key: DEFAULT_LANG
         value: bn
       - key: SEED_DEMO

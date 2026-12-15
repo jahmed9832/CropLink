@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from . import auth, i18n, seed, weather
+from . import auth, i18n, seed, sms, weather
 from .config import settings
 from .db import make_db, new_id, now_iso
 from .i18n import t
@@ -597,6 +597,7 @@ async def health():
         "forecaster": fc_metrics,
         "grader": gr_metrics,
         "vision_grader": vision_llm.status(),
+        "sms_otp": sms.status(),
         "crop_grader": {
             "mode": "auto-detect: tomato / potato / brinjal; no grade for anything else",
             "loaded": bool(gr and getattr(gr, "crop_grader", None)),
@@ -647,6 +648,21 @@ class RegisterIn(BaseModel):
 class LoginIn(BaseModel):
     phone: str = Field(min_length=1, max_length=32)
     password: str = Field(min_length=1, max_length=128)
+
+
+class ForgotPasswordIn(BaseModel):
+    phone: str = Field(min_length=6, max_length=32)
+
+
+class ResetPasswordIn(BaseModel):
+    phone: str = Field(min_length=6, max_length=32)
+    otp: str = Field(min_length=4, max_length=12)
+    new_password: str = Field(min_length=6, max_length=128)
+
+
+class ChangePasswordIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=6, max_length=128)
 
 
 # In-memory rate limiter for auth (login/register)
@@ -762,6 +778,130 @@ async def login(l: LoginIn, request: Request):
 
     _clear_auth_failure(rate_keys)
     return {"token": auth.create_token(u["id"], u["role"]), "user_id": u["id"], "role": u["role"]}
+
+
+OTP_COOLDOWN_SECONDS = 60
+OTP_MAX_ATTEMPTS = 5
+
+
+@public.post("/forgot-password")
+async def forgot_password(body: ForgotPasswordIn, request: Request):
+    phone = auth.normalize_phone(body.phone)
+    client_ip = request.client.host if request.client else "unknown"
+    rate_keys = [f"ip:{client_ip}", f"otp:{phone}"]
+    _check_auth_rate_limit(rate_keys)
+
+    if len(phone) < 6:
+        _record_auth_failure(rate_keys)
+        raise HTTPException(422, "Phone number must be at least 6 digits")
+
+    if not sms.enabled():
+        raise HTTPException(503, t("otp.sms_unconfigured"))
+
+    users = await db().list("users", {"phone": phone}, 1)
+    if not users:
+        _record_auth_failure(rate_keys)
+        raise HTTPException(404, t("otp.account_not_found"))
+
+    now_ts = time.time()
+    existing = await db().list("password_resets", {"phone": phone}, 10)
+    for rec in existing:
+        elapsed = now_ts - float(rec.get("last_sent_ts", 0))
+        if elapsed < OTP_COOLDOWN_SECONDS:
+            wait_sec = max(1, int(OTP_COOLDOWN_SECONDS - elapsed))
+            raise HTTPException(429, t("otp.cooldown", sec=wait_sec))
+
+    otp = sms.generate_otp()
+    ttl = max(60, int(settings.OTP_TTL_SECONDS))
+    sms_text = f"Your CropLink password reset OTP is {otp}. Valid for {max(1, ttl // 60)} minutes. Do not share."
+    try:
+        await asyncio.to_thread(sms.send_sms, phone, sms_text)
+    except sms.SmsConfigError:
+        raise HTTPException(503, t("otp.sms_unconfigured"))
+    except sms.SmsDeliveryError as exc:
+        raise HTTPException(502, t("otp.send_failed", reason=str(exc)))
+
+    for rec in existing:
+        await db().delete("password_resets", rec["id"])
+
+    await db().insert(
+        "password_resets",
+        {
+            "id": new_id("rst"),
+            "phone": phone,
+            "otp_hash": sms.hash_otp(phone, otp),
+            "attempts": 0,
+            "last_sent_ts": now_ts,
+            "expires_ts": now_ts + ttl,
+            "created_at": now_iso(),
+        },
+    )
+    _clear_auth_failure(rate_keys)
+    return {"sent": True, "expires_in_seconds": ttl, "message": t("otp.sent")}
+
+
+@public.post("/reset-password")
+async def reset_password(body: ResetPasswordIn, request: Request):
+    phone = auth.normalize_phone(body.phone)
+    client_ip = request.client.host if request.client else "unknown"
+    rate_keys = [f"ip:{client_ip}", f"otp:{phone}"]
+    _check_auth_rate_limit(rate_keys)
+
+    recs = await db().list("password_resets", {"phone": phone}, 5)
+    if not recs:
+        _record_auth_failure(rate_keys)
+        raise HTTPException(400, t("otp.not_found"))
+
+    rec = recs[0]
+    now_ts = time.time()
+    if now_ts > float(rec.get("expires_ts", 0)):
+        for r in recs:
+            await db().delete("password_resets", r["id"])
+        _record_auth_failure(rate_keys)
+        raise HTTPException(400, t("otp.expired"))
+
+    attempts = int(rec.get("attempts", 0))
+    if attempts >= OTP_MAX_ATTEMPTS:
+        for r in recs:
+            await db().delete("password_resets", r["id"])
+        raise HTTPException(429, t("otp.too_many_attempts"))
+
+    if not sms.verify_otp_hash(phone, body.otp, rec.get("otp_hash", "")):
+        new_attempts = attempts + 1
+        await db().update("password_resets", rec["id"], {"attempts": new_attempts})
+        _record_auth_failure(rate_keys)
+        if new_attempts >= OTP_MAX_ATTEMPTS:
+            for r in recs:
+                await db().delete("password_resets", r["id"])
+            raise HTTPException(429, t("otp.too_many_attempts"))
+        raise HTTPException(400, t("otp.invalid"))
+
+    users = await db().list("users", {"phone": phone}, 1)
+    if not users:
+        raise HTTPException(404, t("otp.account_not_found"))
+
+    pwd_hash = await asyncio.to_thread(auth.hash_password, body.new_password)
+    await db().update("users", users[0]["id"], {"password_hash": pwd_hash})
+    for r in recs:
+        await db().delete("password_resets", r["id"])
+    _clear_auth_failure(rate_keys)
+    return {"ok": True, "message": t("otp.reset_ok")}
+
+
+@public.post("/change-password")
+async def change_password(body: ChangePasswordIn, cred: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    payload = auth.decode_token(cred.credentials) if cred else None
+    if not payload:
+        raise HTTPException(401, t("err.token"))
+    user_doc = await db().get("users", payload["sub"])
+    if not user_doc:
+        raise HTTPException(404, t("otp.account_not_found"))
+    valid = await asyncio.to_thread(auth.verify_password, body.current_password, user_doc["password_hash"])
+    if not valid:
+        raise HTTPException(401, t("otp.current_wrong"))
+    pwd_hash = await asyncio.to_thread(auth.hash_password, body.new_password)
+    await db().update("users", user_doc["id"], {"password_hash": pwd_hash})
+    return {"ok": True, "message": t("otp.reset_ok")}
 
 
 @public.get("/me")
