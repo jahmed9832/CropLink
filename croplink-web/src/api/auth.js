@@ -4,25 +4,43 @@ const KEY = 'croplink.session';
 const TIMEOUT_MS = 65000;
 
 let wakePromise = null;
+let lastOkAt = 0;
 
-export async function wakeServer() {
-  if (wakePromise) return wakePromise;
+async function fetchHealthOnce(timeoutMs = 25000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${API_URL}/health`, {
+      signal: controller.signal,
+      cache: 'no-store',
+    });
+    clearTimeout(timer);
+    if (!res.ok) return { ok: false, retryable: res.status >= 500 };
+    const data = await res.json();
+    return { ok: data?.status === 'ok', data, retryable: data?.status !== 'ok' };
+  } catch {
+    clearTimeout(timer);
+    return { ok: false, retryable: true };
+  }
+}
+
+export async function wakeServer({ force = false, retries = 3 } = {}) {
+  if (!force && Date.now() - lastOkAt < 10000) return { ok: true };
+  if (wakePromise && !force) return wakePromise;
   wakePromise = (async () => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
-      const res = await fetch(`${API_URL}/health`, { signal: controller.signal });
-      clearTimeout(timer);
-      if (!res.ok) return { ok: false };
-      const data = await res.json();
-      return { ok: data?.status === 'ok', data };
-    } catch {
-      clearTimeout(timer);
+      for (let i = 0; i < retries; i++) {
+        const res = await fetchHealthOnce(i === 0 ? 25000 : 35000);
+        if (res.ok) {
+          lastOkAt = Date.now();
+          return res;
+        }
+        if (!res.retryable || i === retries - 1) return { ok: false };
+        await new Promise((r) => setTimeout(r, 2500));
+      }
       return { ok: false };
     } finally {
-      setTimeout(() => {
-        wakePromise = null;
-      }, 15000);
+      wakePromise = null;
     }
   })();
   return wakePromise;

@@ -31,11 +31,23 @@ export default function AuthPage({ mode }) {
 
   useEffect(() => {
     let active = true;
-    wakeServer().then((res) => {
-      if (active) setServerState(res.ok ? 'active' : 'offline');
-    });
+    let retryTimer = null;
+
+    const check = async (force = false) => {
+      const res = await wakeServer({ force, retries: 2 });
+      if (!active) return;
+      if (res.ok) {
+        setServerState('active');
+      } else {
+        setServerState('offline');
+        retryTimer = setTimeout(() => check(true), 6000);
+      }
+    };
+
+    check(false);
     return () => {
       active = false;
+      if (retryTimer) clearTimeout(retryTimer);
     };
   }, []);
 
@@ -77,9 +89,20 @@ export default function AuthPage({ mode }) {
           <Link to="/" className="auth__back">
             <ArrowLeft size={16} /> Back to CropLink
           </Link>
-          <span className={`wapp__pill ${serverState === 'active' ? 'is-ok' : ''}`}>
-            <i /> {serverState === 'active' ? 'Server Ready' : serverState === 'offline' ? 'Server Offline' : 'Waking Server...'}
-          </span>
+          <button
+            type="button"
+            className={`wapp__pill ${serverState === 'active' ? 'is-ok' : ''}`}
+            style={{ cursor: 'pointer', background: 'transparent' }}
+            onClick={() => {
+              setServerState('waking');
+              wakeServer({ force: true, retries: 2 }).then((res) => {
+                setServerState(res.ok ? 'active' : 'offline');
+              });
+            }}
+            title="Click to re-check backend status"
+          >
+            <i /> {serverState === 'active' ? 'Server Ready' : serverState === 'offline' ? 'Server Offline (Retry)' : 'Waking Server...'}
+          </button>
         </div>
         <Link to="/" style={{ textDecoration: 'none', color: 'inherit', display: 'inline-flex' }} aria-label="CropLink homepage">
           <Logo />
