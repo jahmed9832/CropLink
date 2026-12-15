@@ -12,7 +12,7 @@ from collections import Counter
 from datetime import date, timedelta
 from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -2011,28 +2011,7 @@ def _build_device_report(dev: dict, crop_override: Optional[str] = None) -> dict
     }
 
 
-@app.post("/api/v1/ingest")
-async def hardware_ingest(
-    request: Request,
-    x_device_key: Optional[str] = Header(default=None),
-    x_device_id: Optional[str] = Header(default=None),
-):
-    """ESP32 Cold-Chain telemetry ingest; returns queued app commands in response."""
-    try:
-        payload = await request.json()
-    except Exception:
-        raise HTTPException(422, "Invalid JSON payload")
-    if not isinstance(payload, dict):
-        raise HTTPException(422, "Payload must be a JSON object")
-
-    key = x_device_key or payload.get("key")
-    if not hw.verify_device_key(key):
-        raise HTTPException(401, "Invalid X-Device-Key")
-
-    dev_id = str(payload.get("id") or x_device_id or "").strip()
-    if not dev_id:
-        raise HTTPException(422, "Missing device id")
-
+async def _store_device_ingest(payload: dict, dev_id: str) -> dict:
     now_ts = time.time()
     sensors = payload.get("sensors") or {}
     profile = payload.get("profile") or {}
@@ -2055,7 +2034,6 @@ async def hardware_ingest(
         last_alert_at = now_iso()
         last_alert_text = alert.get("text") or "Sudden environmental change detected"
 
-    # Keep app_selected_crop cleared if device itself switched profile manually
     app_sel = existing.get("app_selected_crop") if existing else None
     if event in ("profile_changed", "set_profile") or control.get("last_src") == "MANUAL":
         app_sel = None
@@ -2085,10 +2063,9 @@ async def hardware_ingest(
     else:
         await db().insert("hardware_devices", doc)
 
-    # Fetch pending queued commands (TTL 60s)
     cmds_raw = await db().list("hardware_commands", {"device_id": dev_id, "status": "queued"}, 20)
     cmds_out = []
-    for c in reversed(cmds_raw):  # oldest first
+    for c in reversed(cmds_raw):
         if now_ts - float(c.get("created_ts") or 0) > 60:
             await db().update("hardware_commands", c["id"], {"status": "expired"})
             continue
@@ -2100,7 +2077,117 @@ async def hardware_ingest(
         cmds_out.append(cmd_obj)
         await db().update("hardware_commands", c["id"], {"status": "sent", "sent_ts": now_ts})
 
-    return {"ok": True, "app_online": True, "commands": cmds_out}
+    report = _build_device_report(doc)
+    await hw.ws_hub.broadcast_app(dev_id, {"type": "report", "report": report})
+    return {"ok": True, "app_online": hw.ws_hub.has_app_clients() or True, "commands": cmds_out}
+
+
+@app.post("/api/v1/ingest")
+async def hardware_ingest(
+    request: Request,
+    x_device_key: Optional[str] = Header(default=None),
+    x_device_id: Optional[str] = Header(default=None),
+):
+    """ESP32 Cold-Chain telemetry ingest; returns queued app commands in response."""
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(422, "Invalid JSON payload")
+    if not isinstance(payload, dict):
+        raise HTTPException(422, "Payload must be a JSON object")
+
+    key = x_device_key or payload.get("key")
+    if not hw.verify_device_key(key):
+        raise HTTPException(401, "Invalid X-Device-Key")
+
+    dev_id = str(payload.get("id") or x_device_id or "").strip()
+    if not dev_id:
+        raise HTTPException(422, "Missing device id")
+
+    return await _store_device_ingest(payload, dev_id)
+
+
+@app.websocket("/ws/device")
+async def hardware_ws_device(
+    ws: WebSocket,
+    id: str = Query(default=""),
+    key: str = Query(default=""),
+):
+    """Real-time ESP32 WebSocket (/ws/device?id=...&key=...)."""
+    dev_key = key or ws.headers.get("x-device-key", "")
+    dev_id = (id or ws.headers.get("x-device-id", "")).strip()
+    if not dev_id or not hw.verify_device_key(dev_key):
+        await ws.close(code=4401)
+        return
+
+    await ws.accept()
+    await hw.ws_hub.register_device(dev_id, ws)
+    try:
+        # Flush any queued commands immediately on connect
+        pending = await db().list("hardware_commands", {"device_id": dev_id, "status": "queued"}, 20)
+        now_ts = time.time()
+        for c in reversed(pending):
+            if now_ts - float(c.get("created_ts") or 0) <= 60:
+                cmd_msg = {"type": "command", "cmd_id": c["id"], "cmd": c["cmd"]}
+                if c.get("idx") is not None:
+                    cmd_msg["idx"] = c["idx"]
+                if c.get("value") is not None:
+                    cmd_msg["value"] = c["value"]
+                if await hw.ws_hub.send_to_device(dev_id, cmd_msg):
+                    await db().update("hardware_commands", c["id"], {"status": "sent", "sent_ts": now_ts})
+
+        while True:
+            raw = await ws.receive_text()
+            try:
+                msg = json.loads(raw)
+            except Exception:
+                continue
+            if not isinstance(msg, dict):
+                continue
+            mtype = msg.get("type")
+            if mtype == "ping":
+                await ws.send_text(json.dumps({"type": "pong", "ts": int(time.time())}))
+            elif mtype == "ack" and msg.get("cmd_id"):
+                await db().update("hardware_commands", msg["cmd_id"], {
+                    "status": "acked" if msg.get("ok", True) else "failed",
+                    "error": msg.get("error"),
+                    "acked_at": now_iso(),
+                })
+            elif mtype in ("status", "hello") or "sensors" in msg:
+                await _store_device_ingest(msg, str(msg.get("id") or dev_id))
+    except WebSocketDisconnect:
+        pass
+    finally:
+        await hw.ws_hub.unregister_device(dev_id, ws)
+
+
+@app.websocket("/ws/app")
+async def hardware_ws_app(
+    ws: WebSocket,
+    token: str = Query(default=""),
+    device_id: Optional[str] = Query(default=None),
+):
+    """Real-time Mobile/Web WebSocket (/ws/app?token=<jwt>)."""
+    if settings.AUTH_REQUIRED:
+        payload = auth.decode_token(token) if token else None
+        if not payload:
+            await ws.close(code=4401)
+            return
+
+    await ws.accept()
+    await hw.ws_hub.register_app(ws, device_id)
+    try:
+        devs = await db().list("hardware_devices", {}, 50)
+        reports = [_build_device_report(d) for d in devs if not device_id or d["id"] == device_id]
+        await ws.send_text(json.dumps({"type": "snapshot", "devices": reports}))
+        while True:
+            raw = await ws.receive_text()
+            if raw == "ping":
+                await ws.send_text(json.dumps({"type": "pong"}))
+    except WebSocketDisconnect:
+        pass
+    finally:
+        await hw.ws_hub.unregister_app(ws)
 
 
 @app.post("/api/v1/devices/{device_id}/commands/{cmd_id}/ack")
@@ -2178,11 +2265,23 @@ async def send_hardware_command(device_id: str, body: DeviceCommandIn):
         "created_at": now_iso(),
     }
     await db().insert("hardware_commands", cmd_doc)
+
+    # Push immediately over WebSocket if device is connected
+    ws_payload = {"type": "command", "cmd_id": cmd_doc["id"], "cmd": cmd_name}
+    if idx is not None:
+        ws_payload["idx"] = idx
+    if body.value is not None:
+        ws_payload["value"] = body.value
+    if await hw.ws_hub.send_to_device(device_id, ws_payload):
+        await db().update("hardware_commands", cmd_doc["id"], {"status": "sent", "sent_ts": time.time()})
+
     updated_dev = await db().get("hardware_devices", device_id)
+    report = _build_device_report(updated_dev)
+    await hw.ws_hub.broadcast_app(device_id, {"type": "report", "report": report})
     return {
         "queued": True,
         "command": cmd_doc,
-        "report": _build_device_report(updated_dev),
+        "report": report,
     }
 
 

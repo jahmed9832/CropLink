@@ -1,7 +1,11 @@
 """Hardware ESP32 Cold-Chain Sensor integration (4 presets: VEG, FRUIT, MILK, GRAIN)."""
+import asyncio
 import hmac
+import json
 import math
 from typing import Any, Dict, Optional
+
+from fastapi import WebSocket
 
 from .config import settings
 
@@ -154,3 +158,61 @@ def estimate_shelf_life(
         "advice_bn": advice_bn,
         "advice_en": advice_en,
     }
+
+
+class WsHub:
+    """In-memory WebSocket hub bridging ESP32 devices (/ws/device) and mobile clients (/ws/app)."""
+
+    def __init__(self) -> None:
+        self.device_sockets: Dict[str, WebSocket] = {}
+        self.app_sockets: Dict[WebSocket, Optional[str]] = {}
+        self._lock = asyncio.Lock()
+
+    async def register_device(self, device_id: str, ws: WebSocket) -> None:
+        async with self._lock:
+            self.device_sockets[device_id] = ws
+
+    async def unregister_device(self, device_id: str, ws: Optional[WebSocket] = None) -> None:
+        async with self._lock:
+            if ws is None or self.device_sockets.get(device_id) is ws:
+                self.device_sockets.pop(device_id, None)
+
+    async def register_app(self, ws: WebSocket, device_id: Optional[str] = None) -> None:
+        async with self._lock:
+            self.app_sockets[ws] = device_id
+
+    async def unregister_app(self, ws: WebSocket) -> None:
+        async with self._lock:
+            self.app_sockets.pop(ws, None)
+
+    def has_app_clients(self) -> bool:
+        return len(self.app_sockets) > 0
+
+    async def send_to_device(self, device_id: str, payload: dict) -> bool:
+        ws = self.device_sockets.get(device_id)
+        if not ws:
+            return False
+        try:
+            await ws.send_text(json.dumps(payload))
+            return True
+        except Exception:
+            await self.unregister_device(device_id, ws)
+            return False
+
+    async def broadcast_app(self, device_id: str, payload: dict) -> None:
+        if not self.app_sockets:
+            return
+        msg = json.dumps(payload)
+        dead = []
+        for ws, filter_id in list(self.app_sockets.items()):
+            if filter_id and filter_id != device_id:
+                continue
+            try:
+                await ws.send_text(msg)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            await self.unregister_app(ws)
+
+
+ws_hub = WsHub()

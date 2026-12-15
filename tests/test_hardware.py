@@ -73,3 +73,39 @@ def test_hardware_ingest_calibration_crop_and_commands(client, farmer_headers):
 def test_hardware_rejects_bad_device_key(client):
     r = client.post("/api/v1/ingest", json={"id": "CC-BAD"}, headers={"X-Device-Key": "wrong-key"})
     assert r.status_code == 401
+
+
+def test_hardware_websocket_realtime_device_and_app(client, farmer_auth):
+    dev_id = "CC-WS01"
+    tok = farmer_auth["Authorization"].replace("Bearer ", "")
+
+    with client.websocket_connect(f"/ws/device?id={dev_id}&key=croplink_V1.0") as ws_dev:
+        with client.websocket_connect(f"/ws/app?token={tok}&device_id={dev_id}") as ws_app:
+            snap = ws_app.receive_json()
+            assert snap["type"] == "snapshot"
+
+            # Device sends calibrated telemetry -> app receives real-time report
+            ws_dev.send_json({
+                "type": "status",
+                "event": "calibrated",
+                "id": dev_id,
+                "profile": {"idx": 1, "code": "FRUIT", "name": "FRUITS"},
+                "sensors": {"temp_c": 24.0, "hum_pct": 70.0, "nh3_ppm": 3.1, "rs_base": 120.0},
+                "shelf": {"remaining_h": 68.0, "remaining_txt": "2d 20h", "speed_x": 1.4},
+                "alert": {"level": 0, "text": "SAFE: OPTIMAL STATE", "reasons": []},
+            })
+            msg = ws_app.receive_json()
+            assert msg["type"] == "report"
+            assert msg["report"]["device_id"] == dev_id
+            assert msg["report"]["calibrated"] is True
+            assert msg["report"]["selected_crop"] == "FRUIT"
+
+            # App sends calibrate command -> device receives immediately over WebSocket
+            r_cmd = client.post(
+                f"/hardware/devices/{dev_id}/command",
+                json={"cmd": "calibrate"},
+                headers=farmer_auth["headers"],
+            )
+            assert r_cmd.status_code == 200
+            cmd_ws = ws_dev.receive_json()
+            assert cmd_ws["type"] == "command" and cmd_ws["cmd"] == "calibrate"

@@ -15,7 +15,7 @@ import { COLORS } from '../constants/theme';
 import Card from '../components/Card';
 import Badge from '../components/Badge';
 import GradientButton from '../components/GradientButton';
-import api from '../api/agrisphereApi';
+import api, { RENDER_SERVER_URL, LOCAL_SERVER_URL } from '../api/agrisphereApi';
 
 const PRESETS = [
   { code: 'VEG', idx: 0, labelBn: 'শাকসবজি', labelEn: 'Vegetables', icon: 'leaf-outline' },
@@ -91,9 +91,52 @@ export default function HardwareScreen() {
 
   useEffect(() => {
     fetchDevices(false);
-    const timer = setInterval(() => fetchDevices(true), 3000);
-    return () => clearInterval(timer);
-  }, [fetchDevices]);
+    const timer = setInterval(() => fetchDevices(true), 5000);
+
+    let ws = null;
+    let closed = false;
+    try {
+      const wsBase = (api.baseUrl && api.baseUrl.startsWith('http://') ? LOCAL_SERVER_URL : RENDER_SERVER_URL)
+        .replace(/^https:/, 'wss:')
+        .replace(/^http:/, 'ws:');
+      const tok = encodeURIComponent(api.token || '');
+      ws = new WebSocket(`${wsBase}/ws/app?token=${tok}`);
+      ws.onmessage = (ev) => {
+        if (closed) return;
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === 'snapshot' && Array.isArray(msg.devices)) {
+            setDevices(msg.devices);
+            if (msg.devices.length > 0) {
+              const cur = (selectedId && msg.devices.find((d) => d.device_id === selectedId)) || msg.devices[0];
+              setSelectedId(cur.device_id);
+              setReport(cur);
+              checkSuddenAlert(cur);
+            }
+          } else if (msg.type === 'report' && msg.report) {
+            const rep = msg.report;
+            setDevices((prev) => {
+              const exists = prev.some((d) => d.device_id === rep.device_id);
+              return exists ? prev.map((d) => (d.device_id === rep.device_id ? rep : d)) : [rep, ...prev];
+            });
+            if (!selectedId || rep.device_id === selectedId) {
+              setSelectedId(rep.device_id);
+              setReport(rep);
+              checkSuddenAlert(rep);
+            }
+          }
+        } catch (_) {}
+      };
+    } catch (_) {}
+
+    return () => {
+      closed = true;
+      clearInterval(timer);
+      try {
+        ws && ws.close();
+      } catch (_) {}
+    };
+  }, [fetchDevices, selectedId, checkSuddenAlert]);
 
   const sendCommand = async (cmd, extra = {}) => {
     if (!report?.device_id || sendingCmd) return;
